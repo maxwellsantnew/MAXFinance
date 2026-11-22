@@ -1,0 +1,4 @@
+<h2>Confirme a troca de e-mail</h2>
+<p>Recebemos um pedido para trocar o e-mail da sua conta no FinanceAI de {{ .Email }} para {{ .NewEmail }}.</p>
+<p><a href="{{ .SiteURL }}/api/auth/confirm?token_hash={{ .TokenHash }}&type=email_change&next=/">Confirmar a troca</a></p>
+<p>Se você não fez esse pedido, ignore esta mensagem e troque sua senha.</p>

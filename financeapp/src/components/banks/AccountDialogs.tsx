@@ -1,0 +1,189 @@
+import { useEffect, useId, useState } from 'react'
+import Field from '@/components/ui/Field'
+import Modal from '@/components/ui/Modal'
+import { ApiError, errorMessage } from '@/lib/api/client'
+import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, INSTITUTIONS, type AccountType } from '@/lib/categories'
+import { formatDateBR, todayLocal } from '@/lib/dates'
+import { formatBRL, formatCentsForInput, parseBRL } from '@/lib/money'
+import { useApiMutation } from '@/lib/queries'
+import { useUI } from '@/lib/store'
+import type { Account } from '@/lib/types'
+import { accountCreateSchema, balanceAdjustmentSchema } from '@/lib/validation'
+
+function issuesToFields(issues: Array<{ path: PropertyKey[]; message: string }>) {
+  const out: Record<string, string> = {}
+  for (const i of issues) out[String(i.path[0] ?? '_')] ??= i.message
+  return out
+}
+
+export function AccountForm({ open, onClose, editing }: { open: boolean; onClose: () => void; editing?: Account | null }) {
+  const ids = useId()
+  const id = (n: string) => `${ids}-${n}`
+  const toast = useUI((s) => s.toast)
+  const create = useApiMutation<Record<string, unknown>>('POST', () => '/api/accounts')
+  const update = useApiMutation<{ id: string; body: Record<string, unknown> }>('PATCH', (v) => `/api/accounts/${v.id}`)
+
+  const [institution, setInstitution] = useState('outros')
+  const [name, setName] = useState('')
+  const [type, setType] = useState<AccountType>('corrente')
+  const [balance, setBalance] = useState('')
+  const [date, setDate] = useState(todayLocal())
+  const [errors, setErrors] = useState<Record<string, string>>({})
+
+  useEffect(() => {
+    if (!open) return
+    setErrors({})
+    setInstitution(editing?.institution ?? 'outros')
+    setName(editing?.name ?? '')
+    setType(editing?.type ?? 'corrente')
+    setBalance('')
+    setDate(todayLocal())
+  }, [open, editing])
+
+  const pickInstitution = (key: string) => {
+    setInstitution(key)
+    if (key === 'carteira') setType('carteira')
+    if (!name.trim() || Object.values(INSTITUTIONS).some((i) => i.label === name)) {
+      setName(key === 'outros' ? '' : INSTITUTIONS[key].label)
+    }
+  }
+
+  const submit = async () => {
+    try {
+      if (editing) {
+        await update.mutateAsync({ id: editing.id, body: { name: name.trim(), institution, type } })
+        toast('Conta atualizada.')
+      } else {
+        const cents = balance.trim() === '' ? 0 : parseBRL(balance)
+        const payload = { name: name.trim(), institution, type, opening_balance_cents: cents ?? Number.NaN, opening_date: date }
+        const check = accountCreateSchema.safeParse(payload)
+        if (!check.success || cents === null) {
+          const f = check.success ? {} : issuesToFields(check.error.issues)
+          if (cents === null) f.opening_balance_cents = 'Informe um valor válido, por exemplo 1.234,56'
+          setErrors(f)
+          return
+        }
+        await create.mutateAsync(check.data)
+        toast('Conta cadastrada.')
+      }
+      onClose()
+    } catch (e) {
+      if (e instanceof ApiError && e.fields) setErrors(e.fields)
+      toast(errorMessage(e), 'error')
+    }
+  }
+
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={editing ? 'Editar conta' : 'Nova conta'}
+      footer={
+        <button type="button" className="btn-primary w-full py-3" onClick={submit} disabled={create.isPending || update.isPending}>
+          {editing ? 'Salvar' : 'Cadastrar conta'}
+        </button>
+      }
+    >
+      <fieldset>
+        <legend className="field-label">Instituição</legend>
+        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+          {Object.entries(INSTITUTIONS).map(([key, info]) => (
+            <button key={key} type="button" aria-pressed={institution === key} onClick={() => pickInstitution(key)}
+              className="py-2 rounded-xl text-center text-xs min-h-[52px]"
+              style={{
+                background: institution === key ? 'var(--accent)' : 'var(--bg-card2)',
+                border: `1px solid ${institution === key ? 'var(--accent)' : 'var(--border)'}`,
+                color: institution === key ? 'white' : 'var(--text-secondary)',
+              }}>
+              <span aria-hidden className="block">{info.icon}</span>{info.label}
+            </button>
+          ))}
+        </div>
+      </fieldset>
+      <Field label="Nome da conta" htmlFor={id('name')} error={errors.name}>
+        <input id={id('name')} className="fin-input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)} aria-invalid={!!errors.name || undefined} />
+      </Field>
+      <Field label="Tipo" htmlFor={id('type')}>
+        <select id={id('type')} className="fin-select" value={type} onChange={(e) => setType(e.target.value as AccountType)}>
+          {ACCOUNT_TYPES.map((t) => <option key={t} value={t}>{ACCOUNT_TYPE_LABELS[t]}</option>)}
+        </select>
+      </Field>
+      {!editing && (
+        <div className="grid grid-cols-2 gap-3">
+          <Field label="Saldo" htmlFor={id('balance')} error={errors.opening_balance_cents} hint="Pode ser negativo">
+            <input id={id('balance')} className="fin-input" inputMode="decimal" placeholder="0,00" value={balance}
+              onChange={(e) => setBalance(e.target.value.replace(/[^0-9,.-]/g, ''))} aria-invalid={!!errors.opening_balance_cents || undefined} />
+          </Field>
+          <Field label="Saldo em" htmlFor={id('date')} error={errors.opening_date}>
+            <input id={id('date')} type="date" className="fin-input" value={date} onChange={(e) => setDate(e.target.value)} />
+          </Field>
+        </div>
+      )}
+      {!editing && (
+        <p className="field-hint">
+          Informe o saldo no início do dia escolhido. Depois disso, o saldo é calculado pelos lançamentos.
+        </p>
+      )}
+    </Modal>
+  )
+}
+
+/** Ajuste de saldo: lança a diferença como "ajuste", sem editar o número diretamente. */
+export function AdjustBalanceDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
+  const ids = useId()
+  const toast = useUI((s) => s.toast)
+  const adjust = useApiMutation<{ id: string; body: Record<string, unknown> }, { adjusted: boolean; diff_cents: number }>(
+    'POST', (v) => `/api/accounts/${v.id}/adjust`,
+  )
+  const [value, setValue] = useState('')
+  const [date, setDate] = useState(todayLocal())
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    if (account) {
+      setValue(formatCentsForInput(account.balance_cents))
+      setDate(todayLocal())
+      setError(null)
+    }
+  }, [account])
+
+  if (!account) return null
+
+  const submit = async () => {
+    const cents = parseBRL(value)
+    const check = balanceAdjustmentSchema.safeParse({ target_balance_cents: cents ?? Number.NaN, occurred_on: date })
+    if (!check.success || cents === null) {
+      setError('Informe um saldo válido, por exemplo 1.234,56')
+      return
+    }
+    try {
+      const res = await adjust.mutateAsync({ id: account.id, body: check.data })
+      toast(res.adjusted ? `Ajuste de ${formatBRL(res.diff_cents, { signed: true })} lançado.` : 'O saldo já estava certo.')
+      onClose()
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    }
+  }
+
+  return (
+    <Modal
+      open
+      onClose={onClose}
+      title={`Ajustar saldo · ${account.name}`}
+      footer={<button type="button" className="btn-primary w-full py-3" onClick={submit} disabled={adjust.isPending}>Lançar ajuste</button>}
+    >
+      <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+        Saldo calculado hoje: <strong>{formatBRL(account.balance_cents)}</strong>. Informe o saldo real (como aparece no app do
+        banco) e lançamos a diferença como &quot;Ajuste de saldo&quot;.
+      </p>
+      <div className="grid grid-cols-2 gap-3">
+        <Field label="Saldo correto" htmlFor={`${ids}-v`} error={error ?? undefined}>
+          <input id={`${ids}-v`} className="fin-input" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value.replace(/[^0-9,.-]/g, ''))} />
+        </Field>
+        <Field label="No fim do dia" htmlFor={`${ids}-d`} hint={formatDateBR(date)}>
+          <input id={`${ids}-d`} type="date" className="fin-input" value={date} onChange={(e) => setDate(e.target.value)} />
+        </Field>
+      </div>
+    </Modal>
+  )
+}

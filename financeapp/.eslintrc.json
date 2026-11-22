@@ -1,3 +1,18 @@
 {
-  "extends": "next/core-web-vitals"
+  "extends": "next/core-web-vitals",
+  "rules": {
+    "no-restricted-syntax": [
+      "error",
+      {
+        "selector": "CallExpression[callee.property.name=/^(slice|substring|substr|split)$/][callee.object.type='CallExpression'][callee.object.callee.property.name='toISOString']",
+        "message": "Não use toISOString() para datas de negócio (é UTC: 31/10 às 22:30 em São Paulo vira 01/11). Use todayLocal() e monthKey() de src/lib/dates.ts."
+      }
+    ]
+  },
+  "overrides": [
+    {
+      "files": ["src/**/__tests__/**", "tests/**"],
+      "rules": { "no-restricted-syntax": "off" }
+    }
+  ]
 }

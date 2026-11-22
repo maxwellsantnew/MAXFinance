@@ -1,245 +1,210 @@
-import { useMemo } from 'react'
-import { useFinanceStore } from '@/lib/store'
-import { formatCurrency, getCurrentMonth, getMonthName, CATEGORY_COLORS, CATEGORY_ICONS } from '@/lib/utils'
-import { PieChart, Pie, Cell, Tooltip, ResponsiveContainer } from 'recharts'
-import { TrendingUp, TrendingDown, AlertCircle, CreditCard, Landmark, Calendar } from 'lucide-react'
+import Link from 'next/link'
+import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip } from 'recharts'
+import { AlertCircle, Calendar, CreditCard, Landmark, Plus, TrendingDown, TrendingUp } from 'lucide-react'
+import { useMonthHref, useSelectedMonth } from '@/hooks/useSelectedMonth'
+import { CATEGORY_COLORS, CATEGORY_ICONS, type Category } from '@/lib/categories'
+import { currentMonthKey, formatDayMonth, formatLongDate, monthLabel, todayLocal } from '@/lib/dates'
+import { formatBRL } from '@/lib/money'
+import { useAccounts, useAnalytics, useCards, useMonth, useSession } from '@/lib/queries'
+import { billDisplayStatus } from '@/lib/recurrence'
+import { useUI } from '@/lib/store'
+import TransactionForm from './transactions/TransactionForm'
+
+function Row({ label, value, tone, strong }: { label: string; value: string; tone?: string; strong?: boolean }) {
+  return (
+    <div className="flex items-center justify-between py-1">
+      <span className="text-sm" style={{ color: strong ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{label}</span>
+      <span className={`text-sm ${strong ? 'font-bold' : 'font-semibold'} ${tone ?? ''}`}>{value}</span>
+    </div>
+  )
+}
 
 export default function Dashboard() {
-  const { transactions, bills, creditCards, banks, monthlyIncome, userName } = useFinanceStore()
-  const currentMonth = getCurrentMonth()
+  const [month] = useSelectedMonth()
+  const href = useMonthHref()
+  const today = todayLocal()
+  const isCurrent = month === currentMonthKey()
+  const session = useSession()
+  const overview = useMonth(month)
+  const accounts = useAccounts()
+  const cards = useCards()
+  const analytics = useAnalytics(month)
+  const openNew = useUI((s) => s.setNewTransactionOpen)
+  const newOpen = useUI((s) => s.newTransactionOpen)
 
-  const monthTx = useMemo(() =>
-    transactions.filter(t => t.date.startsWith(currentMonth)),
-    [transactions, currentMonth]
-  )
-
-  const totalExpense = useMemo(() =>
-    monthTx.filter(t => t.type === 'expense').reduce((a, t) => a + t.amount, 0),
-    [monthTx]
-  )
-  const totalIncome = useMemo(() =>
-    monthTx.filter(t => t.type === 'income').reduce((a, t) => a + t.amount, 0) + monthlyIncome,
-    [monthTx, monthlyIncome]
-  )
-
-  const totalBankBalance = banks.reduce((a, b) => a + b.balance, 0)
-
-  const categoryData = useMemo(() => {
-    const map: Record<string, number> = {}
-    monthTx.filter(t => t.type === 'expense').forEach(t => {
-      map[t.category] = (map[t.category] || 0) + t.amount
-    })
-    return Object.entries(map).map(([name, value]) => ({ name, value })).sort((a, b) => b.value - a.value)
-  }, [monthTx])
-
-  const pendingBills = bills.filter(b => !b.paid && b.month === currentMonth)
-  const totalPending = pendingBills.reduce((a, b) => a + b.amount, 0)
-
-  const todayStr = new Date().toISOString().slice(0, 10)
-  const todayExpenses = transactions.filter(t => t.date.startsWith(todayStr) && t.type === 'expense')
-  const todayTotal = todayExpenses.reduce((a, t) => a + t.amount, 0)
-
-  const balance = totalIncome - totalExpense
-  const balancePct = totalIncome > 0 ? Math.min((totalExpense / totalIncome) * 100, 100) : 0
+  const s = overview.data?.summary
+  const name = session.data?.profile?.display_name?.split(' ')[0]
+  const outflow = s ? s.expense_cents + s.card_payments_cents : 0
+  const spentPct = s && s.income_cents > 0 ? Math.min(100, (outflow / s.income_cents) * 100) : 0
+  const totalBalance = (accounts.data ?? []).reduce((a, acc) => a + acc.balance_cents, 0)
+  const todaySpent = isCurrent ? analytics.data?.byDay.find((d) => d.key === today)?.cents ?? 0 : 0
+  const categories = analytics.data?.byCategory ?? []
+  const pendingBills = (overview.data?.bills ?? []).filter((b) => b.status === 'pending')
+  const overdue = overview.data?.overdue ?? []
+  const noAccounts = accounts.isSuccess && accounts.data.length === 0
 
   return (
-    <div className="page-content p-4 space-y-5">
-      {/* Header */}
-      <div className="animate-slide-up" style={{ animationDelay: '0ms' }}>
-        <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-          {new Date().toLocaleDateString('pt-BR', { weekday: 'long', day: 'numeric', month: 'long' })}
-        </p>
+    <div className="page">
+      <section className="animate-slide-up">
+        <p className="text-sm capitalize" style={{ color: 'var(--text-muted)' }}>{formatLongDate(today)}</p>
         <h1 className="text-2xl font-bold mt-1" style={{ fontFamily: 'var(--font-display)' }}>
-          Olá{userName ? `, ${userName.split(' ')[0]}` : ''}! 👋
+          Olá{name ? `, ${name}` : ''}! <span aria-hidden>👋</span>
         </h1>
-        <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>
-          {getMonthName(currentMonth)}
-        </p>
-      </div>
+        <p className="text-sm mt-0.5" style={{ color: 'var(--text-secondary)' }}>{monthLabel(month)}</p>
+      </section>
 
-      {/* Main balance card */}
-      <div className="animate-slide-up glass rounded-2xl p-5 relative overflow-hidden" style={{ animationDelay: '60ms' }}>
-        <div style={{
-          position: 'absolute', top: -40, right: -40,
-          width: 160, height: 160, borderRadius: '50%',
-          background: balance >= 0 ? 'radial-gradient(circle, rgba(16,185,129,0.12) 0%, transparent 70%)' : 'radial-gradient(circle, rgba(239,68,68,0.1) 0%, transparent 70%)'
-        }} />
-        <p className="text-xs uppercase tracking-widest mb-1" style={{ color: 'var(--text-muted)' }}>Balanço do mês</p>
-        <p className={`text-4xl font-bold ${balance >= 0 ? 'text-green-400' : 'text-red-400'}`} style={{ fontFamily: 'var(--font-display)' }}>
-          {formatCurrency(balance)}
-        </p>
-        <div className="mt-4 progress-bar">
-          <div className="progress-fill" style={{
-            width: `${balancePct}%`,
-            background: balancePct > 80 ? 'linear-gradient(90deg, #f59e0b, #ef4444)' : 'linear-gradient(90deg, #3b82f6, #10b981)'
-          }} />
-        </div>
-        <div className="flex justify-between mt-2">
-          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Gasto: {formatCurrency(totalExpense)}</span>
-          <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Renda: {formatCurrency(totalIncome)}</span>
-        </div>
-
-        <div className="grid grid-cols-2 gap-3 mt-4">
-          <div className="rounded-xl p-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.15)' }}>
-            <div className="flex items-center gap-1.5 mb-1">
-              <TrendingUp size={13} className="text-green-400" />
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Entradas</span>
-            </div>
-            <p className="font-semibold text-green-400 text-sm">{formatCurrency(totalIncome)}</p>
-          </div>
-          <div className="rounded-xl p-3" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.15)' }}>
-            <div className="flex items-center gap-1.5 mb-1">
-              <TrendingDown size={13} className="text-red-400" />
-              <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Saídas</span>
-            </div>
-            <p className="font-semibold text-red-400 text-sm">{formatCurrency(totalExpense)}</p>
-          </div>
-        </div>
-      </div>
-
-      {/* Today alert */}
-      {todayTotal > 0 && (
-        <div className="animate-slide-up rounded-2xl p-4 flex items-center gap-3" style={{
-          animationDelay: '100ms',
-          background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)'
-        }}>
-          <div className="text-2xl">📊</div>
-          <div>
-            <p className="text-sm font-semibold" style={{ color: '#f59e0b' }}>Gasto hoje</p>
-            <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
-              Você gastou <span className="font-bold text-yellow-400">{formatCurrency(todayTotal)}</span> em {todayExpenses.length} transação(ões)
-            </p>
-          </div>
-        </div>
+      {noAccounts && (
+        <section className="glass rounded-2xl p-5 text-center space-y-3">
+          <div className="text-4xl" aria-hidden>🌱</div>
+          <h2 className="font-bold text-lg" style={{ fontFamily: 'var(--font-display)' }}>Comece cadastrando uma conta</h2>
+          <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
+            Cadastre seu banco ou sua carteira com o saldo de hoje. Depois, cada gasto e entrada atualiza o saldo sozinho.
+          </p>
+          <Link href="/bancos" className="btn-primary inline-block">Cadastrar conta</Link>
+        </section>
       )}
 
-      {/* Quick stats grid */}
-      <div className="grid grid-cols-2 gap-3 animate-slide-up" style={{ animationDelay: '120ms' }}>
-        {/* Banks */}
-        <div className="glass glass-hover rounded-2xl p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <Landmark size={14} style={{ color: 'var(--accent)' }} />
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Saldo em bancos</p>
-          </div>
-          <p className="font-bold text-lg" style={{ fontFamily: 'var(--font-display)' }}>
-            {formatCurrency(totalBankBalance)}
-          </p>
-          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{banks.length} conta(s)</p>
-        </div>
+      <div className="dash-grid">
+        <section className="glass rounded-2xl p-5 relative overflow-hidden" aria-labelledby="resumo-titulo">
+          <h2 id="resumo-titulo" className="section-title mb-3">Resumo do mês</h2>
+          {s ? (
+            <>
+              <Row label="Saldo inicial" value={formatBRL(s.opening_balance_cents)} />
+              <Row label="Entradas" value={`+${formatBRL(s.income_cents)}`} tone="text-green-400" />
+              <Row label="Saídas" value={`-${formatBRL(outflow)}`} tone="text-red-400" />
+              {s.card_payments_cents > 0 && (
+                <p className="text-xs -mt-1 mb-1" style={{ color: 'var(--text-muted)' }}>
+                  inclui {formatBRL(s.card_payments_cents)} em pagamento de fatura
+                </p>
+              )}
+              {s.adjustments_cents !== 0 && <Row label="Ajustes de saldo" value={formatBRL(s.adjustments_cents, { signed: true })} />}
+              <div className="my-2" style={{ borderTop: '1px solid var(--border)' }} />
+              <Row
+                label={isCurrent || month > currentMonthKey() ? 'Saldo final (previsto com lançamentos)' : 'Saldo final'}
+                value={formatBRL(s.closing_balance_cents)}
+                tone={s.closing_balance_cents >= 0 ? 'text-green-400' : 'text-red-400'}
+                strong
+              />
+              <div className="mt-3 progress-bar" role="progressbar" aria-label="Quanto das entradas já saiu" aria-valuenow={Math.round(spentPct)} aria-valuemin={0} aria-valuemax={100}>
+                <div className="progress-fill" style={{ width: `${spentPct}%`, background: spentPct > 80 ? 'linear-gradient(90deg, #f59e0b, #ef4444)' : 'linear-gradient(90deg, #3b82f6, #10b981)' }} />
+              </div>
+              <div className="grid grid-cols-2 gap-3 mt-4">
+                <div className="rounded-xl p-3" style={{ background: 'rgba(16,185,129,0.08)', border: '1px solid rgba(16,185,129,0.15)' }}>
+                  <div className="flex items-center gap-1.5 mb-1"><TrendingUp size={13} className="text-green-400" aria-hidden /><span className="text-xs" style={{ color: 'var(--text-muted)' }}>A receber</span></div>
+                  <p className="font-semibold text-green-400 text-sm">{formatBRL(s.incomes_pending_cents)}</p>
+                </div>
+                <div className="rounded-xl p-3" style={{ background: 'rgba(239,68,68,0.08)', border: '1px solid rgba(239,68,68,0.15)' }}>
+                  <div className="flex items-center gap-1.5 mb-1"><TrendingDown size={13} className="text-red-400" aria-hidden /><span className="text-xs" style={{ color: 'var(--text-muted)' }}>A pagar</span></div>
+                  <p className="font-semibold text-red-400 text-sm">{formatBRL(s.bills_pending_cents)}</p>
+                </div>
+              </div>
+            </>
+          ) : (
+            <div className="shimmer rounded-xl h-40" aria-label="Carregando" />
+          )}
+        </section>
 
-        {/* Pending bills */}
-        <div className="glass glass-hover rounded-2xl p-4">
-          <div className="flex items-center gap-2 mb-2">
-            <Calendar size={14} style={{ color: '#f59e0b' }} />
-            <p className="text-xs" style={{ color: 'var(--text-muted)' }}>A pagar</p>
-          </div>
-          <p className="font-bold text-lg" style={{ fontFamily: 'var(--font-display)', color: pendingBills.length > 0 ? '#f59e0b' : 'var(--text-primary)' }}>
-            {formatCurrency(totalPending)}
-          </p>
-          <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{pendingBills.length} conta(s) pendente</p>
-        </div>
-      </div>
-
-      {/* Credit cards */}
-      {creditCards.length > 0 && (
-        <div className="animate-slide-up space-y-3" style={{ animationDelay: '160ms' }}>
-          <h2 className="text-sm font-bold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>Cartões de Crédito</h2>
-          {creditCards.map(card => {
-            const pct = card.limit > 0 ? (card.used / card.limit) * 100 : 0
-            return (
-              <div key={card.id} className="glass glass-hover rounded-2xl p-4">
-                <div className="flex items-center justify-between mb-3">
-                  <div className="flex items-center gap-2">
-                    <CreditCard size={16} style={{ color: 'var(--accent)' }} />
-                    <span className="font-semibold text-sm">{card.name}</span>
-                  </div>
-                  <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Fecha dia {card.closingDay}</span>
-                </div>
-                <div className="flex justify-between text-xs mb-2" style={{ color: 'var(--text-secondary)' }}>
-                  <span>Usado: <span className="text-red-400 font-semibold">{formatCurrency(card.used)}</span></span>
-                  <span>Disponível: <span className="text-green-400 font-semibold">{formatCurrency(card.limit - card.used)}</span></span>
-                </div>
-                <div className="progress-bar">
-                  <div className="progress-fill" style={{
-                    width: `${pct}%`,
-                    background: pct > 80 ? 'linear-gradient(90deg, #f59e0b, #ef4444)' : 'linear-gradient(90deg, #3b82f6, #10b981)'
-                  }} />
-                </div>
-                <p className="text-xs mt-1.5 text-right" style={{ color: 'var(--text-muted)' }}>
-                  {pct.toFixed(0)}% de {formatCurrency(card.limit)} usado
+        <div className="space-y-4">
+          {todaySpent > 0 && (
+            <section className="rounded-2xl p-4 flex items-center gap-3" style={{ background: 'rgba(245,158,11,0.08)', border: '1px solid rgba(245,158,11,0.2)' }}>
+              <div className="text-2xl" aria-hidden>📊</div>
+              <div>
+                <p className="text-sm font-semibold" style={{ color: '#fbbf24' }}>Gasto hoje</p>
+                <p className="text-xs" style={{ color: 'var(--text-secondary)' }}>
+                  Você gastou <span className="font-bold text-yellow-400">{formatBRL(todaySpent)}</span> hoje.
                 </p>
               </div>
-            )
-          })}
-        </div>
-      )}
+            </section>
+          )}
 
-      {/* Spending by category chart */}
-      {categoryData.length > 0 && (
-        <div className="animate-slide-up glass rounded-2xl p-5" style={{ animationDelay: '200ms' }}>
-          <h2 className="text-sm font-bold uppercase tracking-widest mb-4" style={{ color: 'var(--text-muted)' }}>
-            Gastos por Categoria
-          </h2>
-          <div className="flex items-center gap-4">
-            <ResponsiveContainer width={120} height={120}>
-              <PieChart>
-                <Pie data={categoryData} cx="50%" cy="50%" innerRadius={30} outerRadius={55} dataKey="value" strokeWidth={0}>
-                  {categoryData.map((entry) => (
-                    <Cell key={entry.name} fill={CATEGORY_COLORS[entry.name] || '#94a3b8'} />
-                  ))}
-                </Pie>
-                <Tooltip
-                  formatter={(v: number) => formatCurrency(v)}
-                  contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12 }}
-                />
-              </PieChart>
-            </ResponsiveContainer>
-            <div className="flex-1 space-y-2 min-w-0">
-              {categoryData.slice(0, 5).map(item => (
-                <div key={item.name} className="flex items-center justify-between gap-2">
-                  <div className="flex items-center gap-1.5 min-w-0">
-                    <span style={{ width: 8, height: 8, borderRadius: '50%', background: CATEGORY_COLORS[item.name], flexShrink: 0, display: 'inline-block' }} />
-                    <span className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
-                      {CATEGORY_ICONS[item.name]} {item.name}
-                    </span>
-                  </div>
-                  <span className="text-xs font-semibold flex-shrink-0">{formatCurrency(item.value)}</span>
-                </div>
-              ))}
-            </div>
+          <div className="grid grid-cols-2 gap-3">
+            <Link href={href('/bancos')} className="glass rounded-2xl p-4 block">
+              <div className="flex items-center gap-2 mb-2"><Landmark size={14} style={{ color: 'var(--accent)' }} aria-hidden /><span className="text-xs" style={{ color: 'var(--text-muted)' }}>Saldo hoje</span></div>
+              <p className="font-bold text-lg" style={{ fontFamily: 'var(--font-display)' }}>{formatBRL(totalBalance)}</p>
+              <p className="text-xs mt-1" style={{ color: 'var(--text-muted)' }}>{accounts.data?.filter((a) => !a.archived).length ?? 0} conta(s)</p>
+            </Link>
+            <Link href={href('/contas')} className="glass rounded-2xl p-4 block">
+              <div className="flex items-center gap-2 mb-2"><Calendar size={14} style={{ color: '#f59e0b' }} aria-hidden /><span className="text-xs" style={{ color: 'var(--text-muted)' }}>Contas do mês</span></div>
+              <p className="font-bold text-lg" style={{ fontFamily: 'var(--font-display)', color: pendingBills.length ? '#fbbf24' : undefined }}>{pendingBills.length} pendente(s)</p>
+              <p className="text-xs mt-1" style={{ color: overdue.length ? '#f87171' : 'var(--text-muted)' }}>{overdue.length} atrasada(s)</p>
+            </Link>
           </div>
-        </div>
-      )}
 
-      {/* Pending bills list */}
-      {pendingBills.length > 0 && (
-        <div className="animate-slide-up space-y-2" style={{ animationDelay: '240ms' }}>
-          <div className="flex items-center gap-2">
-            <AlertCircle size={14} className="text-yellow-400" />
-            <h2 className="text-sm font-bold uppercase tracking-widest" style={{ color: 'var(--text-muted)' }}>Contas Pendentes</h2>
-          </div>
-          {pendingBills.slice(0, 4).map(bill => (
-            <div key={bill.id} className="glass rounded-xl p-3 flex justify-between items-center">
-              <div>
-                <p className="text-sm font-medium">{bill.name}</p>
-                <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Vence dia {bill.dueDay}</p>
+          {(cards.data ?? []).filter((c) => !c.archived).length > 0 && (
+            <section className="space-y-3" aria-labelledby="cartoes-titulo">
+              <h2 id="cartoes-titulo" className="section-title">Cartões de crédito</h2>
+              {cards.data!.filter((c) => !c.archived).map((card) => {
+                const used = card.limit_cents - card.available_cents
+                const pct = card.limit_cents > 0 ? Math.min(100, (used / card.limit_cents) * 100) : 0
+                return (
+                  <Link key={card.id} href={href('/bancos')} className="glass rounded-2xl p-4 block">
+                    <div className="flex items-center justify-between mb-2">
+                      <span className="flex items-center gap-2 font-semibold text-sm"><CreditCard size={16} style={{ color: 'var(--accent)' }} aria-hidden />{card.name}</span>
+                      {card.open_invoice && <span className="text-xs" style={{ color: 'var(--text-muted)' }}>Fatura aberta: {formatBRL(card.open_invoice.total_cents)}</span>}
+                    </div>
+                    <div className="progress-bar"><div className="progress-fill" style={{ width: `${pct}%`, background: pct > 80 ? 'linear-gradient(90deg, #f59e0b, #ef4444)' : 'linear-gradient(90deg, #3b82f6, #10b981)' }} /></div>
+                    <p className="text-xs mt-1.5 text-right" style={{ color: 'var(--text-muted)' }}>Disponível: {formatBRL(card.available_cents)} de {formatBRL(card.limit_cents)}</p>
+                  </Link>
+                )
+              })}
+            </section>
+          )}
+        </div>
+
+        {categories.length > 0 && (
+          <section className="glass rounded-2xl p-5" aria-labelledby="cat-titulo">
+            <h2 id="cat-titulo" className="section-title mb-4">Gastos por categoria</h2>
+            <div className="flex items-center gap-4">
+              <div aria-hidden>
+                <ResponsiveContainer width={120} height={120}>
+                  <PieChart>
+                    <Pie data={categories} cx="50%" cy="50%" innerRadius={30} outerRadius={55} dataKey="cents" nameKey="key" strokeWidth={0} isAnimationActive={false}>
+                      {categories.map((c) => <Cell key={c.key} fill={CATEGORY_COLORS[c.key as Category] ?? '#94a3b8'} />)}
+                    </Pie>
+                    <Tooltip formatter={(v: number) => formatBRL(v)} contentStyle={{ background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12 }} />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
-              <p className="font-bold text-yellow-400">{formatCurrency(bill.amount)}</p>
+              <ul className="flex-1 space-y-2 min-w-0">
+                {categories.slice(0, 5).map((c) => (
+                  <li key={c.key} className="flex items-center justify-between gap-2">
+                    <span className="text-xs truncate" style={{ color: 'var(--text-secondary)' }}>
+                      <span aria-hidden>{CATEGORY_ICONS[c.key as Category]}</span> {c.key}
+                    </span>
+                    <span className="text-xs font-semibold flex-shrink-0">{formatBRL(c.cents)}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
-          ))}
-        </div>
-      )}
+          </section>
+        )}
 
-      {/* Empty state */}
-      {transactions.length === 0 && banks.length === 0 && (
-        <div className="text-center py-10 animate-fade-in">
-          <div className="text-5xl mb-3 animate-float">🌱</div>
-          <h3 className="font-bold text-lg" style={{ fontFamily: 'var(--font-display)' }}>Comece a controlar!</h3>
-          <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>
-            Adicione seus bancos, cartões e registre suas transações para ver o painel completo.
-          </p>
-        </div>
-      )}
+        {(overdue.length > 0 || pendingBills.length > 0) && (
+          <section className="space-y-2" aria-labelledby="pendentes-titulo">
+            <h2 id="pendentes-titulo" className="section-title flex items-center gap-2"><AlertCircle size={14} className="text-yellow-400" aria-hidden />Contas a pagar</h2>
+            {[...overdue.filter((o) => o.month !== month), ...pendingBills].slice(0, 5).map((bill) => {
+              const status = billDisplayStatus(bill, today)
+              const late = status === 'atrasada'
+              return (
+                <Link key={bill.id} href={href('/contas')} className="glass rounded-xl p-3 flex justify-between items-center">
+                  <span>
+                    <span className="block text-sm font-medium">{bill.bill.name}</span>
+                    <span className="block text-xs" style={{ color: late ? '#f87171' : 'var(--text-muted)' }}>
+                      {late ? 'Atrasada · venceu' : 'Vence'} {formatDayMonth(bill.due_on)}
+                    </span>
+                  </span>
+                  <span className="font-bold" style={{ color: late ? '#f87171' : '#fbbf24' }}>{formatBRL(bill.amount_cents)}</span>
+                </Link>
+              )
+            })}
+          </section>
+        )}
+      </div>
+
+      <button type="button" className="fab" onClick={() => openNew(true)} aria-label="Novo lançamento">
+        <Plus size={22} aria-hidden />
+      </button>
+      <TransactionForm open={newOpen} onClose={() => openNew(false)} month={month} />
     </div>
   )
 }

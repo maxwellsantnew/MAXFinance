@@ -1,6 +1,10 @@
 import { useState, useRef, useEffect } from 'react'
-import { useFinanceStore } from '@/lib/store'
-import { getCurrentMonth, getRange, getPercentRange } from '@/lib/utils'
+import { currentMonthKey } from '@/lib/dates'
+import { useAccounts, useMonth } from '@/lib/queries'
+
+// Faixas em vez de valores exatos (provisório: na fase 4 o contexto passa a ser montado no servidor).
+const range = (cents: number) =>
+  cents <= 0 ? 'nenhum' : cents < 10000 ? 'baixo' : cents < 100000 ? 'médio' : cents < 1000000 ? 'alto' : 'muito alto'
 import { Send, Bot, Sparkles } from 'lucide-react'
 
 interface Message {
@@ -20,7 +24,8 @@ const QUICK_QUESTIONS = [
 ]
 
 export default function AIChat() {
-  const store = useFinanceStore()
+  const overview = useMonth(currentMonthKey())
+  const accounts = useAccounts()
   const [messages, setMessages] = useState<Message[]>([
     {
       role: 'assistant',
@@ -38,48 +43,17 @@ export default function AIChat() {
   }, [messages])
 
   const buildContext = () => {
-    const currentMonth = getCurrentMonth()
-    const monthTx = store.transactions.filter(t => t.date.startsWith(currentMonth))
-    const todayStr = new Date().toISOString().slice(0, 10)
-    const todayTx = store.transactions.filter(t => t.date.startsWith(todayStr))
-    
-    const monthExpense = monthTx.filter(t => t.type === 'expense').reduce((a, t) => a + t.amount, 0)
-    const monthIncome = monthTx.filter(t => t.type === 'income').reduce((a, t) => a + t.amount, 0) + store.monthlyIncome
-    const todayExpense = todayTx.filter(t => t.type === 'expense').reduce((a, t) => a + t.amount, 0)
-    
-    const catMap: Record<string, number> = {}
-    monthTx.filter(t => t.type === 'expense').forEach(t => { catMap[t.category] = (catMap[t.category] || 0) + t.amount })
-    
-    const weekBills = store.bills.filter(b => {
-      const today = new Date().getDate()
-      return !b.paid && b.dueDay >= today && b.dueDay <= today + 7 && b.month === currentMonth
-    })
-    
-    // Anonymize data: use ranges instead of exact values
-    
+    const m = overview.data?.summary
     return {
-      usuario: store.userName || 'usuário',
-      dataHoje: new Date().toLocaleDateString('pt-BR'),
-      gastosHoje: getRange(todayExpense),
-      transacoesHoje: todayTx.filter(t => t.type === 'expense').length, // count only
-      mesAtual: {
-        gastoTotal: getRange(monthExpense),
-        receitaTotal: getRange(monthIncome),
-        saldo: monthIncome - monthExpense > 0 ? 'positivo' : 'negativo',
-        gastosPorCategoria: Object.keys(catMap).sort((a, b) => catMap[b] - catMap[a]).slice(0, 3), // top 3 categories only
-      },
-      bancos: store.banks.length, // count only
-      saldoBancarioTotal: getRange(store.banks.reduce((a, b) => a + b.balance, 0)),
-      cartoes: store.creditCards.map(c => ({
-        percentUsado: getPercentRange(c.used, c.limit),
-        venceDia: c.dueDay,
-      })),
-      contasVencendoEssaSemana: weekBills.length, // count only
-      totalAPagarMes: getRange(store.bills.filter(b => !b.paid && b.month === currentMonth).reduce((a, b) => a + b.amount, 0)),
-      ultimasTransacoes: store.transactions.slice(0, 5).map(t => ({
-        tipo: t.type === 'expense' ? 'gasto' : 'entrada',
-        categoria: t.category,
-      })) // no amounts or descriptions
+      mesAtual: m
+        ? {
+            entradas: range(m.income_cents),
+            saidas: range(m.expense_cents + m.card_spending_cents),
+            saldo: m.closing_balance_cents >= 0 ? 'positivo' : 'negativo',
+            contasPendentes: overview.data?.bills.filter((b) => b.status === 'pending').length ?? 0,
+          }
+        : null,
+      contas: accounts.data?.length ?? 0,
     }
   }
 
@@ -119,7 +93,7 @@ export default function AIChat() {
   }
 
   return (
-    <div style={{ display: 'flex', flexDirection: 'column', height: '100dvh', paddingBottom: 70 }}>
+    <div className="chat-layout">
       {/* Header */}
       <div className="glass p-4 flex items-center gap-3 flex-shrink-0" style={{ borderBottom: '1px solid var(--border)' }}>
         <div className="relative">
