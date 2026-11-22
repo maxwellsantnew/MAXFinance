@@ -2,7 +2,6 @@ import { useState, useRef, useEffect } from 'react'
 import { useFinanceStore } from '@/lib/store'
 import { getCurrentMonth, getRange, getPercentRange } from '@/lib/utils'
 import { Send, Bot, Sparkles } from 'lucide-react'
-import DOMPurify from 'dompurify'
 
 interface Message {
   role: 'user' | 'assistant'
@@ -117,14 +116,6 @@ export default function AIChat() {
     } finally {
       setLoading(false)
     }
-  }
-
-  const formatText = (text: string) => {
-    return text
-      .replace(/\*\*(.*?)\*\*/g, '<strong>$1</strong>')
-      .replace(/\*(.*?)\*/g, '<em>$1</em>')
-      .replace(/•/g, '•')
-      .split('\n').map((line, i) => `<span key="${i}">${line}</span>`).join('<br/>')
   }
 
   return (

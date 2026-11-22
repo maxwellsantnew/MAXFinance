@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useFinanceStore, Category } from '@/lib/store'
 import { formatCurrency, getCurrentMonth, CATEGORY_COLORS, CATEGORY_ICONS } from '@/lib/utils'
 import { Plus, X, Check, Trash2 } from 'lucide-react'
-import { v4 as uuid } from 'uuid'
 
 const BILL_CATEGORIES: Category[] = ['moradia', 'saúde', 'educação', 'transporte', 'lazer', 'cartão', 'outros']
 
@@ -20,7 +19,7 @@ export default function Bills() {
   const handleAdd = () => {
     const amount = parseFloat(form.amount.replace(',', '.'))
     if (!form.name.trim() || isNaN(amount)) return
-    addBill({ id: uuid(), name: form.name.trim(), amount, dueDay: parseInt(form.dueDay), category: form.category, paid: false, month: currentMonth })
+    addBill({ id: crypto.randomUUID(), name: form.name.trim(), amount, dueDay: parseInt(form.dueDay), category: form.category, paid: false, month: currentMonth })
     setForm({ name: '', amount: '', dueDay: '10', category: 'moradia' })
     setShowModal(false)
   }

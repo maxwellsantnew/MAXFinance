@@ -2,7 +2,6 @@ import { useState } from 'react'
 import { useFinanceStore } from '@/lib/store'
 import { formatCurrency, BANK_ICONS } from '@/lib/utils'
 import { Plus, X, Trash2, PencilLine } from 'lucide-react'
-import { v4 as uuid } from 'uuid'
 
 export default function Banks() {
   const { banks, creditCards, addBank, removeBank, updateBank, addCreditCard, removeCreditCard, updateCreditCard, monthlyIncome, setMonthlyIncome } = useFinanceStore()
@@ -23,7 +22,7 @@ export default function Banks() {
   const handleAddBank = () => {
     const bal = parseFloat(bankForm.balance.replace(',', '.'))
     if (!bankForm.name.trim() || isNaN(bal)) return
-    addBank({ id: uuid(), name: bankForm.name.trim(), balance: bal, type: bankForm.type, icon: bankForm.icon })
+    addBank({ id: crypto.randomUUID(), name: bankForm.name.trim(), balance: bal, type: bankForm.type, icon: bankForm.icon })
     setBankForm({ name: '', balance: '', type: 'corrente', icon: 'outros' })
     setShowBankModal(false)
   }
@@ -32,7 +31,7 @@ export default function Banks() {
     const limit = parseFloat(cardForm.limit.replace(',', '.'))
     const used = parseFloat(cardForm.used.replace(',', '.') || '0')
     if (!cardForm.name.trim() || isNaN(limit)) return
-    addCreditCard({ id: uuid(), name: cardForm.name.trim(), limit, used: isNaN(used) ? 0 : used, dueDay: parseInt(cardForm.dueDay), closingDay: parseInt(cardForm.closingDay) })
+    addCreditCard({ id: crypto.randomUUID(), name: cardForm.name.trim(), limit, used: isNaN(used) ? 0 : used, dueDay: parseInt(cardForm.dueDay), closingDay: parseInt(cardForm.closingDay) })
     setCardForm({ name: '', limit: '', used: '', dueDay: '10', closingDay: '3' })
     setShowCardModal(false)
   }

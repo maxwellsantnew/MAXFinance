@@ -2,7 +2,6 @@ import { useState, useMemo } from 'react'
 import { useFinanceStore, Category } from '@/lib/store'
 import { formatCurrency, formatDate, getCurrentMonth, CATEGORY_COLORS, CATEGORY_ICONS } from '@/lib/utils'
 import { Plus, Trash2, X } from 'lucide-react'
-import { v4 as uuid } from 'uuid'
 
 const CATEGORIES: Category[] = ['alimentação', 'transporte', 'moradia', 'saúde', 'lazer', 'educação', 'vestuário', 'investimento', 'cartão', 'outros']
 
@@ -44,7 +43,7 @@ export default function Transactions() {
     if (!amount || !form.description.trim()) return
 
     addTransaction({
-      id: uuid(),
+      id: crypto.randomUUID(),
       type: form.type,
       amount,
       description: form.description.trim(),
