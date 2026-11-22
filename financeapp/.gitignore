@@ -40,3 +40,11 @@ next-env.d.ts
 # supabase local
 supabase/.temp/
 supabase/.branches/
+
+# service worker gerado no build
+public/sw.js
+public/sw.js.map
+public/swe-worker-*.js
+# playwright
+/test-results/
+/playwright-report/

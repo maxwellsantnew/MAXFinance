@@ -183,7 +183,7 @@ export default function TransactionForm({ open, onClose, month, editing }: Props
             onClick={() => setForm((f) => ({ ...f, type: t, category: t === 'income' ? 'receita' : 'alimentação', target: null }))}
             className="py-2.5 rounded-lg text-xs font-semibold"
             style={{
-              background: form.type === t ? (t === 'income' ? '#059669' : t === 'expense' ? '#dc2626' : '#0284c7') : 'transparent',
+              background: form.type === t ? (t === 'income' ? '#047857' : t === 'expense' ? '#dc2626' : '#0369a1') : 'transparent',
               color: form.type === t ? 'white' : 'var(--text-secondary)',
             }}
           >

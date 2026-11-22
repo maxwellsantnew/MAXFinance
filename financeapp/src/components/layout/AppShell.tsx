@@ -56,7 +56,8 @@ export default function AppShell({ children, monthSelector = false, fullHeight =
           {overdueCount > 0 && (
             <Link href="/contas" className="pending-chip" aria-label={`${overdueCount} conta(s) atrasada(s)`}>
               <Bell size={12} aria-hidden />
-              <span className="pending-chip-text">{overdueCount} atrasada{overdueCount > 1 ? 's' : ''}</span>
+              <span aria-hidden>{overdueCount}</span>
+              <span className="pending-chip-text" aria-hidden>atrasada{overdueCount > 1 ? 's' : ''}</span>
             </Link>
           )}
           <Link href="/configuracoes" className="icon-btn" aria-label="Configurações">
