@@ -590,3 +590,7 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
   .app-topbar { left: 256px; }
   .app-main { margin-left: 256px; }
 }
+
+/* Aviso do modo offline (app de celular) */
+.offline-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border-radius: 12px;
+  font-size: 12px; color: var(--text-secondary); background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.25); }

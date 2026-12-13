@@ -4,6 +4,7 @@ import { useQueryClient } from '@tanstack/react-query'
 import { LogOut, MonitorSmartphone } from 'lucide-react'
 import Field from '@/components/ui/Field'
 import { api, errorMessage } from '@/lib/api/client'
+import { wipeOfflineDataOnLogout } from '@/lib/offline/cache'
 import { qk, useSession } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import { profileUpdateSchema } from '@/lib/validation'
@@ -38,6 +39,8 @@ export default function SettingsView() {
   }
 
   const logout = async (scope: 'local' | 'global') => {
+    // Antes de sair: envia a fila offline e apaga a cópia guardada neste aparelho.
+    await wipeOfflineDataOnLogout(session.data?.user.id).catch(() => {})
     try {
       await api('/api/auth/logout', { method: 'POST', body: { scope } })
     } finally {

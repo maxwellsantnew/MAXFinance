@@ -5,6 +5,8 @@
  */
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { api } from './api/client'
+import { isNativeApp } from './native'
+import { enqueue } from './offline/outbox'
 import type { MonthKey } from './dates'
 import type { CardWithInvoices, MonthOverview } from './server/finance'
 import type {
@@ -100,29 +102,56 @@ function restorePages(qc: QueryClient, snapshot: PageSnapshot | undefined) {
   snapshot?.forEach(([key, data]) => qc.setQueryData(key, data))
 }
 
+/** Lançamento criado sem internet: fica na fila do aparelho até a conexão voltar. */
+export const isPendingTransaction = (t: Pick<Transaction, 'id'>) => t.id.startsWith('pendente-')
+
+async function createTransaction(qc: QueryClient, input: TransactionCreateInput): Promise<Transaction> {
+  const queue = async () => {
+    const userId = qc.getQueryData<SessionInfo>(qk.session)?.user.id
+    if (!userId) throw new TypeError('offline sem sessão')
+    const item = await enqueue(userId, input)
+    return { ...optimisticTransaction(input), id: item.id, created_at: item.createdAt }
+  }
+  // Modo offline só existe no app de celular (veja src/lib/offline/cache.ts).
+  if (isNativeApp() && typeof navigator !== 'undefined' && navigator.onLine === false) return queue()
+  try {
+    return await api<Transaction>('/api/transactions', { method: 'POST', body: input })
+  } catch (e) {
+    // TypeError = a requisição nem chegou ao servidor (sem rede).
+    if (isNativeApp() && e instanceof TypeError) return queue()
+    throw e
+  }
+}
+
+function optimisticTransaction(input: TransactionCreateInput): Transaction {
+  return {
+    id: `temp-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+    type: input.type,
+    amount_cents: input.amount_cents,
+    description: input.description || (input.type === 'transfer' ? 'Transferência' : ''),
+    category: (input.category ?? (input.type === 'transfer' ? 'transferência' : 'outros')) as Transaction['category'],
+    occurred_on: input.occurred_on,
+    account_id: input.account_id ?? null,
+    card_id: input.card_id ?? null,
+    transfer_account_id: input.transfer_account_id ?? null,
+    invoice_month: input.invoice_month ?? null,
+    bill_occurrence_id: null,
+    income_occurrence_id: null,
+    payment_method: input.payment_method ?? null,
+    created_at: new Date().toISOString(),
+  }
+}
+
 export function useCreateTransaction() {
   const qc = useQueryClient()
   return useMutation({
-    mutationFn: (input: TransactionCreateInput) => api<Transaction>('/api/transactions', { method: 'POST', body: input }),
+    // 'always': roda mesmo sem internet, para o app poder guardar o lançamento na fila.
+    networkMode: 'always',
+    mutationFn: (input: TransactionCreateInput) => createTransaction(qc, input),
     async onMutate(input) {
       await qc.cancelQueries({ queryKey: ['transactions'] })
       const snapshot = snapshotPages(qc)
-      const optimistic: Transaction = {
-        id: `temp-${Date.now()}`,
-        type: input.type,
-        amount_cents: input.amount_cents,
-        description: input.description || (input.type === 'transfer' ? 'Transferência' : ''),
-        category: (input.category ?? (input.type === 'transfer' ? 'transferência' : 'outros')) as Transaction['category'],
-        occurred_on: input.occurred_on,
-        account_id: input.account_id ?? null,
-        card_id: input.card_id ?? null,
-        transfer_account_id: input.transfer_account_id ?? null,
-        invoice_month: input.invoice_month ?? null,
-        bill_occurrence_id: null,
-        income_occurrence_id: null,
-        payment_method: input.payment_method ?? null,
-        created_at: new Date().toISOString(),
-      }
+      const optimistic = optimisticTransaction(input)
       // Mostra na primeira página do mês do lançamento, sem filtros de busca.
       for (const [key, page] of snapshot) {
         const filters = key[1] as TransactionFilters
@@ -137,10 +166,21 @@ export function useCreateTransaction() {
             .slice(0, page.pageSize),
         })
       }
-      return { snapshot }
+      return { snapshot, tempId: optimistic.id }
+    },
+    onSuccess(created, _input, ctx) {
+      // Na fila: troca o item provisório pelo da fila (com o selo "aguardando envio").
+      if (!isPendingTransaction(created) || !ctx) return
+      for (const [key, page] of qc.getQueriesData<TransactionPage>({ queryKey: ['transactions'] })) {
+        if (!page?.items.some((t) => t.id === ctx.tempId)) continue
+        qc.setQueryData<TransactionPage>(key, { ...page, items: page.items.map((t) => (t.id === ctx.tempId ? created : t)) })
+      }
     },
     onError: (_e, _v, ctx) => restorePages(qc, ctx?.snapshot),
-    onSettled: () => invalidateFinance(qc),
+    onSettled: (created) => {
+      // Sem internet não adianta recarregar: os dados voltam quando a fila for enviada.
+      if (!created || !isPendingTransaction(created)) invalidateFinance(qc)
+    },
   })
 }
 

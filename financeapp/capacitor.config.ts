@@ -40,7 +40,9 @@ const config: CapacitorConfig = {
   },
   ios: {
     contentInset: 'never',
-    limitsNavigationsToAppBoundDomains: false,
+    // Necessário para o service worker (modo offline) funcionar no iPhone.
+    // O domínio do app precisa estar em WKAppBoundDomains no ios/App/App/Info.plist.
+    limitsNavigationsToAppBoundDomains: true,
   },
   plugins: {
     SystemBars: {

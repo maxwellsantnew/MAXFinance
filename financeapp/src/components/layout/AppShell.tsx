@@ -6,6 +6,7 @@ import { useMonthHref } from '@/hooks/useSelectedMonth'
 import { currentMonthKey } from '@/lib/dates'
 import { useMonth, useSession } from '@/lib/queries'
 import LegacyImportPrompt from './LegacyImportPrompt'
+import OfflineBanner from './OfflineBanner'
 import TermsGate from './TermsGate'
 import MonthSelector from '@/components/MonthSelector'
 
@@ -87,6 +88,7 @@ export default function AppShell({ children, monthSelector = false, fullHeight =
       </nav>
 
       <main id="conteudo" className={fullHeight ? 'app-main app-main-full' : 'app-main'}>
+        <OfflineBanner />
         {children}
       </main>
 

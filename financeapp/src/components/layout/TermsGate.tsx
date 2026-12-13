@@ -2,6 +2,7 @@ import Link from 'next/link'
 import { useId, useState } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { api, errorMessage } from '@/lib/api/client'
+import { wipeOfflineDataOnLogout } from '@/lib/offline/cache'
 import { qk } from '@/lib/queries'
 
 /** Pede o aceite quando a conta ainda não aceitou a versão atual dos termos. */
@@ -50,7 +51,11 @@ export default function TermsGate() {
         <button
           type="button"
           className="btn-ghost w-full"
-          onClick={() => api('/api/auth/logout', { method: 'POST', body: {} }).finally(() => window.location.assign('/login'))}
+          onClick={() =>
+            wipeOfflineDataOnLogout()
+              .then(() => api('/api/auth/logout', { method: 'POST', body: {} }))
+              .finally(() => window.location.assign('/login'))
+          }
         >
           Sair
         </button>

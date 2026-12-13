@@ -73,9 +73,13 @@ export default function AIChat() {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ messages: apiMessages, financialContext: buildContext() }),
       })
-      if (!res.ok) throw new Error(`API error: ${res.status}`)
-      const data = await res.json()
-      const reply = typeof data.reply === 'string' ? data.reply : 'Desculpe, não consegui processar sua pergunta.'
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 401) {
+        window.location.assign('/login?next=/finbot')
+        return
+      }
+      if (!res.ok && typeof data.message !== 'string') throw new Error(`API error: ${res.status}`)
+      const reply = typeof data.reply === 'string' ? data.reply : typeof data.message === 'string' ? data.message : 'Desculpe, não consegui processar sua pergunta.'
       setMessages(prev => [...prev, {
         role: 'assistant',
         content: reply,

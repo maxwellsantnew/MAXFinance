@@ -1,11 +1,13 @@
 import { Capacitor } from '@capacitor/core'
+import type { QueryClient } from '@tanstack/react-query'
 
 /**
  * Integração com o app de celular (Capacitor).
  *
  * No navegador tudo aqui é ignorado. Dentro do app Android/iOS, o Capacitor
  * injeta a ponte nativa na página e estas funções ligam o botão "voltar" do
- * Android, escondem a tela de abertura e atualizam os dados ao voltar para o app.
+ * Android, escondem a tela de abertura, ligam o modo offline e atualizam os
+ * dados ao voltar para o app.
  */
 export function isNativeApp(): boolean {
   return typeof window !== 'undefined' && Capacitor.isNativePlatform()
@@ -17,17 +19,23 @@ export function nativePlatform(): 'android' | 'ios' | 'web' {
 }
 
 interface NativeSetupOptions {
-  /** Chamado quando o app volta para a frente (ex.: recarregar os dados do mês). */
-  onResume?: () => void
+  /** Cliente do React Query: o modo offline guarda e restaura os dados dele. */
+  queryClient?: QueryClient
 }
 
 /** Liga os recursos nativos. Retorna uma função para desligar (cleanup do useEffect). */
-export async function setupNativeApp({ onResume }: NativeSetupOptions = {}): Promise<() => void> {
+export async function setupNativeApp({ queryClient }: NativeSetupOptions = {}): Promise<() => void> {
   if (!isNativeApp()) return () => {}
 
   document.documentElement.classList.add('native-app', `native-${nativePlatform()}`)
 
-  const [{ App }, { SplashScreen }] = await Promise.all([import('@capacitor/app'), import('@capacitor/splash-screen')])
+  const [{ App }, { SplashScreen }, { startOffline }] = await Promise.all([
+    import('@capacitor/app'),
+    import('@capacitor/splash-screen'),
+    import('./offline/setup'),
+  ])
+  await SplashScreen.hide().catch(() => {})
+  const offline = queryClient ? await startOffline(queryClient).catch(() => null) : null
 
   const handles = await Promise.all([
     // Android: "voltar" navega no histórico do app; na primeira tela, fecha o app.
@@ -40,12 +48,14 @@ export async function setupNativeApp({ onResume }: NativeSetupOptions = {}): Pro
       if (canGoBack) window.history.back()
       else App.exitApp()
     }),
-    App.addListener('resume', () => onResume?.()),
+    // Ao reabrir: envia o que ficou na fila e recarrega os dados.
+    App.addListener('resume', () => {
+      void offline?.sync().finally(() => queryClient?.invalidateQueries())
+    }),
   ])
-
-  await SplashScreen.hide().catch(() => {})
 
   return () => {
     handles.forEach((h) => h.remove())
+    offline?.stop()
   }
 }

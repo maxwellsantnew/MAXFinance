@@ -21,11 +21,11 @@ export default function App({ Component, pageProps }: AppProps) {
       }),
   )
 
-  // App de celular (Capacitor): botão voltar, tela de abertura e dados atualizados ao reabrir.
+  // App de celular (Capacitor): botão voltar, tela de abertura, modo offline e dados atualizados ao reabrir.
   useEffect(() => {
     let cleanup = () => {}
     let cancelled = false
-    setupNativeApp({ onResume: () => queryClient.invalidateQueries() }).then((fn) => {
+    setupNativeApp({ queryClient }).then((fn) => {
       if (cancelled) fn()
       else cleanup = fn
     })

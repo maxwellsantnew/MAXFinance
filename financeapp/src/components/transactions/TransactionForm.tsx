@@ -9,7 +9,7 @@ import {
 } from '@/lib/categories'
 import { monthKey, monthLabel, monthStart, todayLocal, type MonthKey } from '@/lib/dates'
 import { formatBRL, formatCentsForInput, parseBRL } from '@/lib/money'
-import { useAccounts, useCards, useCreateTransaction, useUpdateTransaction } from '@/lib/queries'
+import { isPendingTransaction, useAccounts, useCards, useCreateTransaction, useUpdateTransaction } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Transaction, TransactionType } from '@/lib/types'
 import { transactionCreateSchema, type TransactionCreateInput } from '@/lib/validation'
@@ -145,7 +145,11 @@ export default function TransactionForm({ open, onClose, month, editing }: Props
       else {
         // Fecha na hora (atualização otimista); erros voltam como aviso.
         onClose()
-        await create.mutateAsync(result.data)
+        const created = await create.mutateAsync(result.data)
+        if (isPendingTransaction(created)) {
+          toast('Sem internet: o lançamento fica salvo no aparelho e é enviado quando a conexão voltar.', 'info')
+          return
+        }
       }
       toast(editing ? 'Lançamento atualizado.' : 'Lançamento registrado.')
       if (editing) onClose()

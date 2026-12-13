@@ -9,8 +9,9 @@ export default function OfflinePage() {
         <div className="text-5xl" aria-hidden>📡</div>
         <h1 className="text-2xl font-bold" style={{ fontFamily: 'var(--font-display)' }}>Você está offline</h1>
         <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-          Seus dados ficam guardados com segurança no servidor e não são salvos neste aparelho. Conecte-se à
-          internet para ver e registrar seus lançamentos.
+          Seus dados ficam guardados com segurança na sua conta. No navegador, nada é salvo neste aparelho;
+          no app de celular, as telas que você já abriu com internet também funcionam offline. Conecte-se para
+          continuar.
         </p>
         <button type="button" className="btn-primary w-full" onClick={() => window.location.reload()}>
           Tentar de novo

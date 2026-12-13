@@ -6,7 +6,7 @@ import { errorMessage } from '@/lib/api/client'
 import { CATEGORY_COLORS, CATEGORY_ICONS, EXPENSE_CATEGORIES, PAYMENT_METHOD_LABELS } from '@/lib/categories'
 import { formatDateBR, monthLabel } from '@/lib/dates'
 import { formatBRL } from '@/lib/money'
-import { useAccounts, useCards, useDeleteTransaction, useMonth, useTransactions } from '@/lib/queries'
+import { isPendingTransaction, useAccounts, useCards, useDeleteTransaction, useMonth, useTransactions } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Transaction } from '@/lib/types'
 import TransactionForm from './TransactionForm'
@@ -160,7 +160,8 @@ export default function TransactionsView() {
         {list.data?.items.map((t) => {
           const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''
           const color = t.type === 'income' ? 'text-green-400' : t.type === 'expense' ? 'text-red-400' : 'text-sky-400'
-          const pending = t.id.startsWith('temp-')
+          const queued = isPendingTransaction(t)
+          const pending = queued || t.id.startsWith('temp-')
           return (
             <li key={t.id} className="glass rounded-xl p-3 flex items-center gap-3" style={{ opacity: pending ? 0.6 : 1 }}>
               <button
@@ -179,6 +180,11 @@ export default function TransactionsView() {
                     {t.payment_method && t.type === 'expense' && !t.card_id ? ` · ${PAYMENT_METHOD_LABELS[t.payment_method]}` : ''}
                     {t.invoice_month && t.type === 'expense' ? ` · fatura ${monthLabel(t.invoice_month, 'short')}` : ''}
                   </span>
+                  {queued && (
+                    <span className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
+                      Aguardando internet para enviar
+                    </span>
+                  )}
                 </span>
                 <span className={`font-bold text-sm flex-shrink-0 ${color}`}>{sign}{formatBRL(t.amount_cents)}</span>
               </button>

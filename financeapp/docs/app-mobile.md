@@ -114,9 +114,71 @@ npm run mobile:assets
 - **Links dos e-mails** (confirmar cadastro, recuperar senha) abrem no navegador
   do celular. Depois de confirmar, volte ao app e entre normalmente.
 - **Botão voltar do Android** fecha modais, volta de tela e, na tela inicial, fecha o app.
-- **Ao reabrir o app**, os dados do mês são recarregados.
+- **Ao reabrir o app**, a fila offline é enviada e os dados são recarregados.
 - **Backup automático do Android está desligado** (`allowBackup="false"`), para a
   sessão não ser copiada para a nuvem do Google (LGPD).
+
+## Modo offline (só no app)
+
+Depois de abrir o app **uma vez com internet**, ele funciona sem conexão:
+
+- **Ver dados:** as telas e os dados que você já abriu (contas, cartões, mês,
+  lançamentos, contas fixas, análises) ficam guardados no celular por até 7 dias.
+  O FinBot não funciona offline.
+- **Lançar gastos e receitas:** sem internet, o lançamento entra numa fila no
+  celular e aparece na lista como "Aguardando internet para enviar". Quando a
+  conexão volta (ou ao reabrir o app), a fila é enviada em ordem. Se o servidor
+  recusar um item (dado inválido), ele sai da fila e o app avisa.
+- **Editar e excluir** continuam precisando de internet.
+- Uma faixa no topo mostra quando você está offline e quantos lançamentos faltam enviar.
+
+No navegador nada muda: sem internet aparece a página `/offline` e nenhum dado
+financeiro é salvo no aparelho.
+
+Como funciona por dentro:
+
+| Arquivo | O que faz |
+| --- | --- |
+| `src/lib/offline/cache.ts` | Guarda o cache do React Query no IndexedDB (7 dias), ligado ao usuário |
+| `src/lib/offline/outbox.ts` | Fila de lançamentos feitos sem internet |
+| `src/lib/offline/setup.ts` | Liga tudo ao abrir o app e envia a fila quando a internet volta |
+| `src/sw.ts` | No app, guarda as páginas (HTML) para abrir sem internet; nunca guarda `/api` |
+
+**Teste num celular de verdade** antes de confiar: abra o app com internet,
+navegue pelas telas, ligue o modo avião, feche e reabra, lance um gasto e
+desligue o modo avião. O lançamento deve aparecer no site.
+
+No iPhone, o service worker só funciona porque o domínio está em
+`WKAppBoundDomains` (`ios/App/App/Info.plist`). **Se trocar o endereço do app,
+troque também esse domínio.**
+
+## Segurança
+
+O que já protege o app:
+
+- Sessão em cookies `httpOnly`, `Secure` e `SameSite=Lax`; o JavaScript não lê o token.
+- Row Level Security em todas as tabelas: cada pessoa só vê as próprias linhas,
+  e com 2FA ativo o banco exige o código.
+- Chaves secretas (`SUPABASE_SERVICE_ROLE_KEY`, `ANTHROPIC_API_KEY`) só no servidor.
+- Rotas `/api` checam login, 2FA e origem (contra CSRF) e respondem `no-store`.
+- Cabeçalhos de segurança em todas as páginas (sem iframe de outros sites,
+  `nosniff`, HSTS, `Referrer-Policy`, `Permissions-Policy`).
+- FinBot exige login e tem limite de 30 perguntas por hora por pessoa.
+- No app: backup do Android desligado, só HTTPS, dados offline apagados ao sair
+  da conta ou quando outra pessoa entra no mesmo celular.
+
+Riscos que continuam (e o que fazer):
+
+- **Dados offline sem criptografia própria.** Ficam no armazenamento privado do
+  app, que outros apps não leem, mas um celular com root/jailbreak leria.
+  Melhoria futura: bloqueio com biometria ou PIN ao abrir o app.
+- **Lançamento duplicado em caso raro:** se a internet cair logo depois que o
+  servidor recebeu o lançamento, ele pode ser enviado de novo. Melhoria futura:
+  um identificador único por lançamento no servidor.
+- **Fila de outra conta:** se outra pessoa entrar no mesmo celular antes da fila
+  ser enviada, esses lançamentos são apagados (para não misturar contas).
+- **Sem CSP completa** (só `frame-ancestors`, `base-uri`, `form-action`,
+  `object-src`). Uma CSP com `nonce` para scripts é o próximo passo.
 
 ## Para publicar nas lojas (falta)
 

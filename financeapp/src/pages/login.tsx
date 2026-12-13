@@ -12,8 +12,9 @@ const ERRORS: Record<string, string> = {
   oauth: 'Não foi possível entrar com o Google. Tente de novo.',
 }
 
+/** Só caminhos do próprio app: bloqueia "//site.com" e caminhos com barra invertida (o navegador troca por /). */
 function safeNext(value: unknown) {
-  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') ? value : '/'
+  return typeof value === 'string' && value.startsWith('/') && !value.startsWith('//') && !value.includes('\\') ? value : '/'
 }
 
 export default function LoginPage() {
