@@ -1,9 +1,10 @@
 import type { AppProps } from 'next/app'
 import Head from 'next/head'
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { ApiError } from '@/lib/api/client'
 import { dmSans, syne } from '@/lib/fonts'
+import { setupNativeApp } from '@/lib/native'
 import Toaster from '@/components/ui/Toaster'
 import '../styles/globals.css'
 
@@ -19,6 +20,20 @@ export default function App({ Component, pageProps }: AppProps) {
         },
       }),
   )
+
+  // App de celular (Capacitor): botão voltar, tela de abertura e dados atualizados ao reabrir.
+  useEffect(() => {
+    let cleanup = () => {}
+    let cancelled = false
+    setupNativeApp({ onResume: () => queryClient.invalidateQueries() }).then((fn) => {
+      if (cancelled) fn()
+      else cleanup = fn
+    })
+    return () => {
+      cancelled = true
+      cleanup()
+    }
+  }, [queryClient])
 
   return (
     <QueryClientProvider client={queryClient}>

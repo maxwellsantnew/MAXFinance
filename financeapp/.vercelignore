@@ -1,0 +1,5 @@
+# Projetos nativos do app de celular: não fazem parte do deploy web.
+android/
+ios/
+mobile/
+resources/

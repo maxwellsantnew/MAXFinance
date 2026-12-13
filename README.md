@@ -8,6 +8,9 @@ cartões, gráficos e um assistente com IA (FinBot).
 O código do app fica em [`financeapp/`](financeapp/) (Next.js 15 com Pages Router,
 TypeScript, Tailwind e Zustand).
 
+Funciona no navegador, instalado como PWA (Windows, Linux, macOS) e como **app de
+celular Android e iOS** com Capacitor. Veja [`financeapp/docs/app-mobile.md`](financeapp/docs/app-mobile.md).
+
 ## Como rodar localmente
 
 Requisitos: Node.js 20 ou mais recente.
@@ -28,6 +31,9 @@ Outros comandos (dentro de `financeapp/`):
 | `npm run lint` | ESLint |
 | `npm run typecheck` | checagem de tipos do TypeScript |
 | `npm run audit:prod` | `npm audit` só das dependências de produção |
+| `npm run mobile:sync` | atualiza os projetos Android e iOS (precisa de Node.js 22+) |
+| `npm run mobile:android` | abre o projeto Android no Android Studio |
+| `npm run mobile:ios` | abre o projeto iOS no Xcode (só no Mac) |
 
 ## Variáveis de ambiente
 

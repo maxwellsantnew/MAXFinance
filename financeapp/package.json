@@ -15,10 +15,20 @@
     "test:integration": "vitest run --config vitest.integration.config.mts",
     "test:e2e": "playwright test",
     "screenshots": "SCREENSHOTS=1 playwright test screenshots",
-    "icons": "node scripts/generate-icons.mjs"
+    "icons": "node scripts/generate-icons.mjs",
+    "mobile:sync": "node scripts/mobile-server-url.mjs && cap sync",
+    "mobile:android": "npm run mobile:sync && cap open android",
+    "mobile:ios": "npm run mobile:sync && cap open ios",
+    "mobile:run:android": "npm run mobile:sync && cap run android",
+    "mobile:assets": "npx --yes @capacitor/assets@4 generate --android --ios --iconBackgroundColor \"#0a0e1a\" --iconBackgroundColorDark \"#0a0e1a\" --splashBackgroundColor \"#0a0e1a\" --splashBackgroundColorDark \"#0a0e1a\""
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.12.0",
+    "@capacitor/android": "^8.7.1",
+    "@capacitor/app": "^8.1.2",
+    "@capacitor/core": "^8.7.1",
+    "@capacitor/ios": "^8.7.1",
+    "@capacitor/splash-screen": "^8.0.2",
     "@noble/hashes": "^2.4.0",
     "@serwist/next": "^9.5.15",
     "@supabase/ssr": "^0.12.7",
@@ -36,6 +46,7 @@
     "zustand": "^4.5.2"
   },
   "devDependencies": {
+    "@capacitor/cli": "^8.7.1",
     "@playwright/test": "^1.65.1",
     "@types/node": "^22.20.5",
     "@types/react": "^18.3.31",

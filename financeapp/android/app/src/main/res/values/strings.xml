@@ -1,0 +1,7 @@
+<?xml version='1.0' encoding='utf-8'?>
+<resources>
+    <string name="app_name">MAXFinance</string>
+    <string name="title_activity_main">MAXFinance</string>
+    <string name="package_name">com.maxwellsantnew.maxfinance</string>
+    <string name="custom_url_scheme">com.maxwellsantnew.maxfinance</string>
+</resources>

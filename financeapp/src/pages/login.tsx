@@ -4,6 +4,7 @@ import { useEffect, useId, useState, type FormEvent } from 'react'
 import AuthLayout from '@/components/auth/AuthLayout'
 import Field from '@/components/ui/Field'
 import { api, errorMessage } from '@/lib/api/client'
+import { isNativeApp } from '@/lib/native'
 import { loginSchema, totpCodeSchema } from '@/lib/validation'
 
 const ERRORS: Record<string, string> = {
@@ -26,7 +27,10 @@ export default function LoginPage() {
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
   const next = safeNext(router.query.next)
-  const googleEnabled = process.env.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED === 'true'
+  // O Google bloqueia o login dentro de WebView, então no app de celular o botão fica escondido.
+  const [inNativeApp, setInNativeApp] = useState(false)
+  useEffect(() => setInNativeApp(isNativeApp()), [])
+  const googleEnabled = process.env.NEXT_PUBLIC_GOOGLE_AUTH_ENABLED === 'true' && !inNativeApp
 
   useEffect(() => {
     if (!router.isReady) return

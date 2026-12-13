@@ -1,0 +1,67 @@
+# Checa o código e gera o APK de teste do app Android a cada push.
+# O APK fica em Actions -> (execução) -> Artifacts -> maxfinance-android-debug.
+name: App mobile
+
+on:
+  push:
+    branches: [main, 'feat/**']
+    paths: ['financeapp/**', '.github/workflows/app-mobile.yml']
+  pull_request:
+    paths: ['financeapp/**', '.github/workflows/app-mobile.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: app-mobile-${{ github.ref }}
+  cancel-in-progress: true
+
+defaults:
+  run:
+    working-directory: financeapp
+
+jobs:
+  checks:
+    name: Lint, tipos e testes
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: financeapp/package-lock.json
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run typecheck
+      - run: npm test
+
+  android:
+    name: APK Android (debug)
+    needs: checks
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: financeapp/package-lock.json
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      # Abre o endereço de mobile/server.json. Para outro, crie a variável CAP_SERVER_URL no repositório.
+      - run: npm run mobile:sync -- android
+        env:
+          CAP_SERVER_URL: ${{ vars.CAP_SERVER_URL }}
+      - run: ./gradlew assembleDebug --no-daemon
+        working-directory: financeapp/android
+      - uses: actions/upload-artifact@v4
+        with:
+          name: maxfinance-android-debug
+          path: financeapp/android/app/build/outputs/apk/debug/app-debug.apk
+          retention-days: 14
