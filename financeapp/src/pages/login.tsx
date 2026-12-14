@@ -116,6 +116,9 @@ export default function LoginPage() {
           <input id={`${ids}-password`} type="password" className="fin-input" autoComplete="current-password" value={password} onChange={(e) => setPassword(e.target.value)} required />
         </Field>
         {error && <p role="alert" className="field-error">{error}</p>}
+        {router.query.conta === 'excluida' && !error && (
+          <p role="status" className="field-hint">Sua conta e todos os seus dados foram excluídos.</p>
+        )}
         <button type="submit" className="btn-primary w-full py-3" disabled={busy}>{busy ? 'Entrando…' : 'Entrar'}</button>
       </form>
       {googleEnabled && (

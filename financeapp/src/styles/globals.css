@@ -594,3 +594,10 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
 /* Aviso do modo offline (app de celular) */
 .offline-banner { display: flex; align-items: center; gap: 8px; margin: 0 0 12px; padding: 8px 12px; border-radius: 12px;
   font-size: 12px; color: var(--text-secondary); background: rgba(59,130,246,0.1); border: 1px solid rgba(59,130,246,0.25); }
+
+/* Páginas de Termos e Privacidade */
+.legal-page { min-height: 100dvh; padding: max(1.5rem, env(safe-area-inset-top)) 1rem 2rem; display: flex; justify-content: center; }
+.legal-card { width: 100%; max-width: 46rem; border-radius: 1.25rem; padding: 1.5rem; display: flex; flex-direction: column; gap: 0.75rem; }
+.legal-body { display: flex; flex-direction: column; gap: 0.75rem; line-height: 1.6; font-size: 0.95rem; }
+.legal-body h2 { font-size: 1.05rem; font-weight: 700; margin-top: 0.75rem; font-family: var(--font-display); }
+.legal-body ul { list-style: disc; padding-left: 1.25rem; display: flex; flex-direction: column; gap: 0.35rem; }

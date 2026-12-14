@@ -164,6 +164,7 @@ O que já protege o app:
 - Cabeçalhos de segurança em todas as páginas (sem iframe de outros sites,
   `nosniff`, HSTS, `Referrer-Policy`, `Permissions-Policy`).
 - FinBot exige login e tem limite de 30 perguntas por hora por pessoa.
+- Direitos da LGPD no app: baixar todos os dados (JSON) e excluir a conta, com senha.
 - No app: backup do Android desligado, só HTTPS, dados offline apagados ao sair
   da conta ou quando outra pessoa entra no mesmo celular.
 
@@ -182,8 +183,8 @@ Riscos que continuam (e o que fazer):
 
 ## Para publicar nas lojas (falta)
 
-- Criar as páginas `/termos` e `/privacidade` (as lojas exigem um link para a
-  política de privacidade; hoje esses links dão 404).
+- Preencher nome, CPF/CNPJ e e-mail de contato em `src/lib/legal.ts` e revisar os
+  textos de `/termos` e `/privacidade` (as lojas exigem o link da política).
 - Gerar uma chave de assinatura e um build de release (`.aab`) no Android Studio.
 - Conta de desenvolvedor: Google Play (taxa única) e Apple Developer (anual).
 - A Apple pode recusar apps que são "só um site". Para a App Store, vale somar
