@@ -4,7 +4,7 @@ import Modal from '@/components/ui/Modal'
 import { errorMessage } from '@/lib/errors'
 import { useSettings, useUpdateSettings } from '@/lib/queries'
 import { useUI } from '@/lib/store'
-import { getVault, notifyOtherWindows, useVaultState } from '@/lib/vault/client'
+import { getVault, notifyOtherWindows, requestPersistence, useVaultState, withoutAutoLock } from '@/lib/vault/client'
 import { biometricName } from './biometric-name'
 import { lockNow } from './lock-now'
 import Notice from './Notice'
@@ -88,7 +88,7 @@ function PinDialog({ action, biometric, onClose }: { action: Action; biometric: 
       <Stage key="biometria" label="Ativar biometria">
         <p className="sec-lead">Digite seu PIN. Depois o aparelho pede sua confirmação. O PIN continua valendo.</p>
         <PinEntry guarded submitLabel="Ativar" busyLabel="Ativando…" onSubmit={async (pin) => {
-          await getVault().enableBiometric(pin)
+          await withoutAutoLock(() => getVault().enableBiometric(pin))
           notifyOtherWindows()
           toast(`Pronto. Você já pode abrir com ${biometric}.`)
           onClose()
@@ -111,17 +111,19 @@ function Row({ icon, title, hint, onClick }: { icon: ReactNode; title: string; h
 
 export default function SecuritySettings() {
   const id = useId()
-  const { hasPin, hasBiometric } = useVaultState()
+  const { hasPin, hasBiometric, unsavedCode } = useVaultState()
   const settings = useSettings().data
   const update = useUpdateSettings()
   const toast = useUI((s) => s.toast)
   const [action, setAction] = useState<Action | null>(null)
   const [biometric, setBiometric] = useState<string | null>(null)
+  const [protectedStorage, setProtectedStorage] = useState(true)
   const close = useCallback(() => setAction(null), [])
 
   useEffect(() => {
     let alive = true
     getVault().biometricLabel().then((label) => { if (alive) setBiometric(label) }).catch(() => {})
+    void requestPersistence().then((ok) => { if (alive) setProtectedStorage(ok) })
     return () => { alive = false }
   }, [])
 
@@ -148,6 +150,13 @@ export default function SecuritySettings() {
       </div>
 
       {!hasPin && <button type="button" className="btn-primary sec-btn-icon sec-wide" onClick={() => setAction('create')}><LockKeyhole size={18} aria-hidden />Criar PIN</button>}
+
+      {unsavedCode && !action && (
+        <Notice kind="warning">
+          <strong>Falta guardar o código de recuperação.</strong> Você não confirmou que guardou o último. Sem ele, quem esquece o PIN perde os dados.
+          {' '}<button type="button" className="sec-inline-link" onClick={() => setAction('code')}>Criar um código novo</button>
+        </Notice>
+      )}
 
       {hasPin && settings && (
         <>
@@ -183,6 +192,10 @@ export default function SecuritySettings() {
             <p className="field-hint">Com o app aberto e parado, ele bloqueia sozinho depois de 5 minutos.</p>
           </div>
         </>
+      )}
+
+      {!protectedStorage && (
+        <Notice kind="warning">O navegador não garantiu que vai manter os dados se faltar espaço no aparelho. Instale o app na Tela de Início e mantenha uma cópia de segurança em dia.</Notice>
       )}
 
       <details className="sec-details">

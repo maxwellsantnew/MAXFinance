@@ -13,7 +13,7 @@ import { applyUpdate, usePwa } from '@/lib/pwa'
 import { useGeneratedMonths, useOverdueDues, useSettings, useToday, useUpdateSettings } from '@/lib/queries'
 import { useReminderSync } from '@/lib/reminders'
 import { useUI } from '@/lib/store'
-import { useVaultState } from '@/lib/vault/client'
+import { getVault, useVaultState } from '@/lib/vault/client'
 
 /** `simple`: aparece também no modo simples. */
 export const NAV_ITEMS = [
@@ -38,7 +38,7 @@ export default function AppShell({ children, monthSelector = false }: AppShellPr
   const updateSettings = useUpdateSettings()
   const toast = useUI((s) => s.toast)
   const { updateReady } = usePwa()
-  const { recovered } = useVaultState()
+  const { recovered, unsavedCode } = useVaultState()
   useReminderSync()
   // Quando o mês vira com o app aberto, a página começa de novo: o mês escolhido por padrão é o atual.
   const month = monthKey(useToday())
@@ -99,6 +99,13 @@ export default function AppShell({ children, monthSelector = false }: AppShellPr
         {recovered && (
           <div className="app-banner app-banner-warning" role="status">
             <span>A última gravação estava com defeito, então abrimos a anterior. Confira se o último lançamento está aqui.</span>
+            <button type="button" className="chip" onClick={() => getVault().dismissRecovered()}>Já conferi</button>
+          </div>
+        )}
+        {unsavedCode && router.pathname !== '/configuracoes' && (
+          <div className="app-banner app-banner-warning" role="status">
+            <span>Falta guardar seu código de recuperação. Sem ele, quem esquece o PIN perde os dados.</span>
+            <Link href="/configuracoes#seguranca" className="chip">Resolver</Link>
           </div>
         )}
         {updateReady && (

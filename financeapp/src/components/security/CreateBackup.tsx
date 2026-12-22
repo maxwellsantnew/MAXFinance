@@ -1,10 +1,10 @@
 import { useEffect, useId, useRef, useState } from 'react'
-import { Check, FileLock2, HardDriveDownload } from 'lucide-react'
+import { Check, Copy, Dices, FileLock2, HardDriveDownload } from 'lucide-react'
 import { todayLocal } from '@/lib/dates'
 import { errorMessage } from '@/lib/errors'
-import { backupFileName, backupPasswordProblem, createBackup } from '@/lib/vault/backup'
+import { backupFileName, backupPasswordProblem, createBackup, suggestBackupPassword } from '@/lib/vault/backup'
 import { change, getVault, useVaultState } from '@/lib/vault/client'
-import { saveFile, usesShareSheet } from '@/lib/vault/files'
+import { copyText, saveFile, usesShareSheet } from '@/lib/vault/files'
 import { plural } from './backup-status'
 import { useBusy } from './busy'
 import Notice from './Notice'
@@ -21,6 +21,7 @@ export default function CreateBackup({ onVerify, onClose }: { onVerify: () => vo
   const [step, setStep] = useState<'pin' | 'password' | 'save' | 'saved'>(hasPin ? 'pin' : 'password')
   const [password, setPassword] = useState('')
   const [again, setAgain] = useState('')
+  const [suggested, setSuggested] = useState<string | null>(null)
   const [errors, setErrors] = useState<{ password?: string; again?: string; other?: string }>({})
   const [note, setNote] = useState<string | null>(null)
   const prepared = useRef<Prepared | null>(null)
@@ -44,12 +45,24 @@ export default function CreateBackup({ onVerify, onClose }: { onVerify: () => vo
         prepared.current = { ...copy, name: backupFileName(todayLocal()), transactions: data.transactions.length }
         setPassword('')
         setAgain('')
+        setSuggested(null)
+        setNote(null)
         setStep('save')
       } catch (e) {
         setErrors({ other: errorMessage(e) })
       }
     })
   }
+
+  const suggest = () => {
+    const next = suggestBackupPassword()
+    setSuggested(next)
+    setPassword(next)
+    setAgain(next)
+    setErrors({})
+    setNote(null)
+  }
+  const copySuggested = async () => setNote(await copyText(suggested ?? '') ? 'Senha copiada. Cole no seu app de senhas.' : 'Não deu para copiar. Anote a senha.')
 
   const save = async () => {
     const file = prepared.current
@@ -81,10 +94,19 @@ export default function CreateBackup({ onVerify, onClose }: { onVerify: () => vo
       <Stage key="senha" label="Criar senha" onSubmit={prepare}>
         <p className="sec-lead">Crie uma senha só para esta cópia. Junte algumas palavras e um número, como uma frase que só você sabe.</p>
         <PasswordField id={`${id}-senha`} label="Senha da cópia" value={password} autoComplete="new-password" error={errors.password}
-          onChange={(v) => { setPassword(v); setErrors({}) }}
+          onChange={(v) => { setPassword(v); setSuggested(null); setErrors({}) }}
           hint={password === '' ? 'Pelo menos 12 caracteres.' : strong ? 'Boa senha.' : backupPasswordProblem(password) ?? undefined} />
         <PasswordField id={`${id}-de-novo`} label="Digite a senha de novo" value={again} autoComplete="new-password" error={errors.again}
           onChange={(v) => { setAgain(v); setErrors({}) }} />
+        {suggested ? (
+          <>
+            <p className="sec-code" aria-label={`Senha sorteada: ${[...suggested].join(' ')}`}>{suggested.split('-').map((g, i) => <span key={i} aria-hidden>{g}</span>)}</p>
+            <button type="button" className="btn-ghost sec-btn-icon sec-wide" onClick={() => void copySuggested()}><Copy size={16} aria-hidden />Copiar com os tracinhos</button>
+            <p role="status" className="field-hint sec-center" hidden={!note}>{note}</p>
+          </>
+        ) : (
+          <button type="button" className="btn-ghost sec-btn-icon sec-wide" onClick={suggest}><Dices size={16} aria-hidden />Sortear uma senha forte</button>
+        )}
         <Notice kind="warning">Sem esta senha, a cópia não abre. Guarde no app de senhas ou anote.</Notice>
         {errors.other && <Notice kind="error">{errors.other}</Notice>}
         <button type="submit" className="btn-primary sec-wide" disabled={busy || password === '' || again === ''}>{busy ? 'Preparando…' : 'Preparar cópia'}</button>

@@ -19,7 +19,9 @@ interface Props {
   onDamaged: () => void
 }
 
-const pretty = (text: string) => text.toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 24).replace(/(.{4})(?=.)/g, '$1-')
+/** Texto colado inteiro ("Código de recuperação do MAXFinance: ABCD-…"): fica só o código. */
+const FULL_CODE = /(?:[0-9A-Z]{4}-){5}[0-9A-Z]{4}/
+const pretty = (text: string) => (FULL_CODE.exec(text.toUpperCase())?.[0] ?? text).toUpperCase().replace(/[^0-9A-Z]/g, '').slice(0, 24).replace(/(.{4})(?=.)/g, '$1-')
 
 /** Esqueceu o PIN: código de recuperação, PIN novo e código novo. */
 export default function RecoverSteps({ onBack, onDone, onLost, onDamaged }: Props) {

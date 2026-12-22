@@ -51,7 +51,7 @@ export default function InstallScreen({ onContinue }: { onContinue: () => void }
                 </li>
                 <li className="gate-install-end">
                   <LogoMark size={44} />
-                  <div><strong>Pronto: abra pelo ícone</strong><p>Feche o Safari e toque no MAXFinance na Tela de Início.</p></div>
+                  <div><strong>Pronto: abra pelo ícone</strong><p>Feche o Safari e toque no MAXFinance na Tela de Início. Só na primeira vez, abra com internet. Depois funciona sem.</p></div>
                 </li>
               </ol>
             ) : (

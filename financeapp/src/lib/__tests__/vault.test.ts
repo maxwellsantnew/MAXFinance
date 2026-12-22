@@ -259,7 +259,8 @@ describe('PIN', () => {
 
   it('uma cópia do arquivo não abre em outro aparelho, mesmo com o PIN certo', async () => {
     await withPin()
-    await new IndexedDbDevice().createDeviceKey()
+    await new IndexedDbDevice().removeDeviceKey()
+    await new IndexedDbDevice().ensureDeviceKey()
     const b = open()
     await b.start()
     expect(await code(b.unlockWithPin(PIN))).toBe('wrong_pin')

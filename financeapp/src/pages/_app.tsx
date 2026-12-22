@@ -6,6 +6,7 @@ import Toaster from '@/components/ui/Toaster'
 import { body, display } from '@/lib/fonts'
 import { setupNativeApp } from '@/lib/native'
 import { registerPwa } from '@/lib/pwa'
+import { startAutoLock } from '@/lib/vault/client'
 import '../styles/globals.css'
 
 /** Páginas que não mostram dados da pessoa: abrem sem passar pelo cofre. */
@@ -25,6 +26,9 @@ export default function App({ Component, pageProps, router }: AppProps) {
       cleanup()
     }
   }, [])
+
+  // Aqui, e não na porta de entrada: vale também nas páginas de texto, com o cofre aberto por trás.
+  useEffect(() => startAutoLock(), [])
 
   const page = <Component {...pageProps} />
   return (

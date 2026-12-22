@@ -5,6 +5,9 @@ on:
   push:
     branches: ['**']
   pull_request:
+  # Toda segunda-feira: uma falha nova em uma biblioteca aparece mesmo sem ninguém mexer no código.
+  schedule:
+    - cron: '0 11 * * 1'
 
 permissions:
   contents: read

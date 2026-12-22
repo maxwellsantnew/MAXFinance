@@ -6,7 +6,7 @@
  * "Cofre conferido".
  */
 import { fromBase64, fromUtf8, randomBytes, sha256Hex, toBase64, utf8, wipe, type Bytes } from './bytes'
-import { assertKdfParams, DEFAULT_KDF, hkdf, seal, stretchSecret, unseal, type KdfParams, type Sealed } from './crypto'
+import { assertKdfParams, DEFAULT_KDF, hkdf, newRecoveryCode, seal, stretchSecret, unseal, type KdfParams, type Sealed } from './crypto'
 import { isVaultError, VaultError } from './errors'
 
 const MAGIC = 'MAXFINANCE-BACKUP'
@@ -25,12 +25,33 @@ export interface BackupContent {
   data: unknown
 }
 
+/** O que quem tenta adivinhar testa primeiro. Conta como se não estivesse na senha. */
+const COMMON = [
+  'maxfinance', 'financas', 'dinheiro', 'password', 'mudar123', 'qwerty', 'asdfgh', 'zxcvbn', 'iloveyou', 'teamo', 'brasil',
+  'flamengo', 'corinthians', 'palmeiras', 'santos', 'senha', 'admin', 'backup', 'copia', 'iphone', 'jesus', 'deus', 'amor',
+]
+
+/** Tira palavras comuns, repetições (aaaa) e sequências (1234, dcba): sobra o que é difícil de adivinhar. */
+function unpredictable(password: string): string {
+  let rest = password.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+  for (const word of COMMON) rest = rest.split(word).join('')
+  const codes = [...rest].map((c) => c.charCodeAt(0))
+  return [...rest].filter((_, i) => {
+    const step = codes[i] - codes[i - 1]
+    return !(i >= 2 && Math.abs(step) <= 1 && codes[i - 1] - codes[i - 2] === step)
+  }).join('')
+}
+
 export function backupPasswordProblem(password: string): string | null {
   if (password.length < MIN_BACKUP_PASSWORD) return `Use pelo menos ${MIN_BACKUP_PASSWORD} caracteres.`
-  if (new Set(password.toLowerCase()).size < 5) return 'Use caracteres mais variados.'
   if (/^\d+$/.test(password)) return 'Misture letras e números.'
+  const rest = unpredictable(password)
+  if (rest.length < 9 || new Set(rest).size < 6) return 'Fácil de adivinhar. Evite sequências, repetições e palavras muito comuns.'
   return null
 }
+
+/** Senha sorteada, com 80 bits: impossível de adivinhar e sem letras que se confundem. */
+export const suggestBackupPassword = (): string => newRecoveryCode().slice(0, 19).toLowerCase()
 
 async function keyFor(password: string, salt: Bytes, kdf: KdfParams) {
   const stretched = await stretchSecret(password, salt, kdf)

@@ -2,7 +2,7 @@ import { useEffect, useId, useState } from 'react'
 import { Check, Copy, Share, Download } from 'lucide-react'
 import Field from '@/components/ui/Field'
 import { errorMessage } from '@/lib/errors'
-import { withoutAutoLock } from '@/lib/vault/client'
+import { getVault, withoutAutoLock } from '@/lib/vault/client'
 import { copyText, saveText, usesShareSheet } from '@/lib/vault/files'
 import Notice from './Notice'
 
@@ -33,10 +33,8 @@ export default function RecoveryCode({ code, onDone, warnUnsaved = false }: Prop
 
   useEffect(() => {
     let release = () => {}
-    const finished = new Promise<void>((resolve) => { release = resolve })
-    const timer = setTimeout(release, HOLD_MS)
-    void withoutAutoLock(() => finished)
-    return () => { clearTimeout(timer); release() }
+    void withoutAutoLock(() => new Promise<void>((resolve) => { release = resolve }), HOLD_MS)
+    return () => release()
   }, [])
 
   const copy = async () => {
@@ -52,7 +50,11 @@ export default function RecoveryCode({ code, onDone, warnUnsaved = false }: Prop
     }
   }
   const confirm = () => {
-    if (plain(ending) === plain(code).slice(-4)) return onDone()
+    if (plain(ending) === plain(code).slice(-4)) {
+      // Se não gravar, o aviso de código não guardado continua: pior seria sumir sem estar guardado.
+      void getVault().confirmRecoveryCode().catch(() => {}).finally(onDone)
+      return
+    }
     setError('Não confere. Olhe os 4 últimos caracteres do código que você guardou.')
   }
 

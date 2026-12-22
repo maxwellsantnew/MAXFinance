@@ -12,12 +12,11 @@ const filled = (value: string): string | null => (value.startsWith('[PREENCHER')
 /** Responsável pelo app. Não aparece enquanto não houver nome. */
 export function ControllerLine() {
   const name = filled(CONTROLLER.name)
-  const doc = filled(CONTROLLER.document)
   const email = filled(CONTROLLER.contactEmail)
   if (!name) return null
   return (
     <p>
-      Responsável pelo app: {name}{doc ? `, ${doc}` : ''}.
+      Responsável pelo app: {name}.
       {email && <> Contato: <a href={`mailto:${email}`} className="underline">{email}</a>.</>}
     </p>
   )

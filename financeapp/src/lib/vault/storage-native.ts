@@ -45,7 +45,10 @@ export class FileGenerations implements GenerationStore {
   async commit(seq: number, text: string, expectedLatest: number | null) {
     const [latest = null] = await this.list()
     if (latest !== expectedLatest) throw new VaultError('conflict')
-    await Filesystem.writeFile({ path: path(seq), directory, data: text, encoding: Encoding.UTF8 })
+    // Grava com outro nome e só depois renomeia: um arquivo pela metade nunca vira a gravação mais nova.
+    const draft = `${path(seq)}.parte`
+    await Filesystem.writeFile({ path: draft, directory, data: text, encoding: Encoding.UTF8 })
+    await Filesystem.rename({ from: draft, to: path(seq), directory, toDirectory: directory })
   }
 
   async remove(seqs: number[]) {
@@ -80,7 +83,9 @@ export class NativeDevice implements DeviceStore {
     }
   }
 
-  async createDeviceKey() {
+  async ensureDeviceKey() {
+    const existing = await this.getDeviceKey()
+    if (existing) return existing
     const raw = randomBytes(32)
     try {
       await save(KEY, toBase64(raw))
@@ -102,7 +107,9 @@ export class NativeDevice implements DeviceStore {
     }
   }
 
-  async setGuard(state: GuardState) {
-    await save(GUARD, JSON.stringify(state))
+  async updateGuard(change: (state: GuardState) => GuardState) {
+    const next = change(await this.getGuard())
+    await save(GUARD, JSON.stringify(next))
+    return next
   }
 }

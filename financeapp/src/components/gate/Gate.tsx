@@ -3,7 +3,7 @@ import { LogoMark } from '@/components/brand/Logo'
 import { followAppearance } from '@/lib/appearance'
 import { errorMessage } from '@/lib/errors'
 import { isIosBrowser, isStandalone } from '@/lib/pwa'
-import { bootVault, startAutoLock, useGateStatus, useVaultState } from '@/lib/vault/client'
+import { bootVault, useGateStatus, useVaultState } from '@/lib/vault/client'
 import DamagedScreen from './DamagedScreen'
 import InstallScreen from './InstallScreen'
 import LockScreen from './LockScreen'
@@ -41,8 +41,6 @@ export function Gate({ children }: { children: ReactNode }) {
     setNeedsInstall(isIosBrowser() && !isStandalone())
     bootVault().catch((e) => setError(errorMessage(e)))
   }, [attempt])
-
-  useEffect(() => startAutoLock(), [])
 
   // Só em desenvolvimento: window.__demo() preenche o app com dados de exemplo.
   useEffect(() => {

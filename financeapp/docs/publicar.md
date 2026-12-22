@@ -5,7 +5,7 @@ O resultado é só um conjunto de arquivos. Não há banco de dados nem variáve
 
 ## Antes de começar
 
-1. **Preencha [`src/lib/legal.ts`](../src/lib/legal.ts)** com nome, documento e contato. Eles aparecem na Política de Privacidade.
+1. **Preencha [`src/lib/legal.ts`](../src/lib/legal.ts)** com nome e contato. O repositório é público: não coloque CPF nem seu e-mail pessoal, crie um só para o app. Eles aparecem na Política de Privacidade.
 2. **Escolha o endereço com calma.** Os dados ficam presos ao endereço. Se ele mudar, o app abre vazio no endereço novo,
    e a pessoa precisa restaurar uma cópia de segurança.
 3. **Ative a verificação em duas etapas** na Vercel e no GitHub. Quem controla essas contas controla o app publicado.
@@ -70,7 +70,7 @@ Use o endereço principal, e não o das prévias. Cada prévia tem outro endere�
 ## Publicar uma atualização
 
 1. Rode a conferência acima e envie para `feat/offline-seguro`.
-2. A Vercel publica sozinha no projeto novo.
+2. A Vercel roda os testes e publica sozinha no projeto novo. Se um teste falhar, continua no ar a versão anterior.
 3. Quem já usa o app recebe o aviso de versão nova ao abrir com internet. Os dados não mudam.
 
 **Se algo der errado:** em **Deployments**, abra uma publicação anterior e escolha **Instant Rollback**. Se a versão com problema

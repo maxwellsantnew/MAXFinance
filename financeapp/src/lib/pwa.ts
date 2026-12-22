@@ -19,28 +19,46 @@ const set = (patch: Partial<PwaState>) => {
 
 export function registerPwa() {
   if (process.env.NODE_ENV !== 'production' || isNativeApp() || !('serviceWorker' in navigator)) return
-  const hadController = !!navigator.serviceWorker.controller
+  let hadController = !!navigator.serviceWorker.controller
   let reloading = false
   navigator.serviceWorker.addEventListener('controllerchange', () => {
     // Na primeira instalação não recarrega; depois, só quando a pessoa aceitou atualizar.
-    if (!hadController || reloading) return
+    if (!hadController || reloading) {
+      hadController = true
+      return
+    }
     reloading = true
     window.location.reload()
   })
-  navigator.serviceWorker
-    .register('/sw.js', { updateViaCache: 'none' })
-    .then((reg) => {
-      registration = reg
-      const check = () => set({ offlineReady: !!reg.active, updateReady: !!reg.waiting && !!navigator.serviceWorker.controller })
-      const watch = (worker: ServiceWorker | null) => worker?.addEventListener('statechange', check)
-      watch(reg.installing)
-      reg.addEventListener('updatefound', () => watch(reg.installing))
-      check()
-      document.addEventListener('visibilitychange', () => {
-        if (document.visibilityState === 'visible') reg.update().catch(() => {})
+  const register = () =>
+    navigator.serviceWorker
+      .register('/sw.js', { updateViaCache: 'none' })
+      .then((reg) => {
+        if (registration === reg) return
+        registration = reg
+        const watch = (worker: ServiceWorker | null) => worker?.addEventListener('statechange', () => void check())
+        watch(reg.installing)
+        reg.addEventListener('updatefound', () => watch(reg.installing))
       })
-    })
-    .catch(() => {})
+      .then(check)
+      .catch(() => {})
+  void register()
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible') return
+    // Sem versão ativa, o primeiro download falhou no meio: tenta de novo.
+    if (registration?.active) registration.update().catch(() => {})
+    else void register()
+  })
+}
+
+/** "Pronto para usar sem internet" só quando os arquivos estão mesmo guardados. */
+async function check() {
+  const reg = registration
+  if (!reg) return
+  const stored = !!reg.active && (await caches.match('/').catch(() => undefined)) !== undefined
+  // O sistema apagou os arquivos guardados: pede ao app em segundo plano para baixar outra vez.
+  if (reg.active && !stored) reg.active.postMessage('CONSERTAR')
+  set({ offlineReady: stored, updateReady: !!reg.waiting && !!navigator.serviceWorker.controller })
 }
 
 export const applyUpdate = () => registration?.waiting?.postMessage('ATUALIZAR')

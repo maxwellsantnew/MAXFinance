@@ -12,7 +12,7 @@ import { VaultError } from './errors'
 import { IndexedDbDevice, IndexedDbGenerations } from './storage'
 import { Vault, type VaultState, type VaultStatus } from './vault'
 
-const INITIAL: VaultState<VaultData> = { status: 'unknown', data: null, hasPin: false, hasBiometric: false, recovered: false }
+const INITIAL: VaultState<VaultData> = { status: 'unknown', data: null, hasPin: false, hasBiometric: false, recovered: false, unsavedCode: false }
 
 let vault: Vault<VaultData> | null = null
 let booting: Promise<VaultStatus> | null = null
@@ -42,7 +42,10 @@ export function bootVault(): Promise<VaultStatus> {
       channel = new BroadcastChannel('maxfinance-cofre')
       channel.onmessage = () => { vault?.refresh().catch(() => {}) }
     }
-    return vault.start()
+    const status = await vault.start()
+    // A cada abertura: o navegador pode ter recusado antes e aceitar depois que o app foi instalado.
+    if (status !== 'empty') void requestPersistence()
+    return status
   })().catch((e) => {
     booting = null
     vault = null
@@ -95,7 +98,7 @@ export function holdGate(): () => void {
 export const useGateStatus = (): VaultStatus =>
   useSyncExternalStore(subscribe, () => heldGate ?? snapshot().status, () => INITIAL.status)
 
-/** Pede ao navegador para não apagar os dados quando faltar espaço. */
+/** Pede ao navegador para não apagar os dados quando faltar espaço. Devolve se ele aceitou. */
 export async function requestPersistence(): Promise<boolean> {
   try {
     return isNativeApp() || (await navigator.storage?.persist?.()) === true
@@ -107,15 +110,30 @@ export async function requestPersistence(): Promise<boolean> {
 // Bloqueio automático ------------------------------------------------------------------
 /** Sem tocar na tela por tanto tempo, bloqueia mesmo com o app aberto. */
 const IDLE_MS = 5 * 60_000
-let holds = 0
+/** Espera máxima por uma janela do sistema (escolher arquivo, compartilhar, Face ID). */
+const HOLD_MS = 5 * 60_000
 
-/** Não bloqueia enquanto a pessoa escolhe ou compartilha um arquivo pelo sistema. */
-export async function withoutAutoLock<R>(run: () => Promise<R>): Promise<R> {
-  holds++
+/**
+ * Tempo desde `start`. Usa o relógio, e não um timer, porque o iPhone congela os
+ * timers do app em segundo plano. Relógio atrasado conta como tempo demais:
+ * mudar a data do aparelho não pode manter o cofre aberto.
+ */
+function since(start: number): number {
+  const elapsed = Date.now() - start
+  return elapsed < -5_000 ? Infinity : Math.max(0, elapsed)
+}
+
+const holds = new Set<{ start: number; max: number }>()
+const held = () => [...holds].some((h) => since(h.start) < h.max)
+
+/** Não bloqueia enquanto `run` acontece, mas só até `max`. Se ele nunca terminar, o bloqueio volta. */
+export async function withoutAutoLock<R>(run: () => Promise<R>, max = HOLD_MS): Promise<R> {
+  const hold = { start: Date.now(), max }
+  holds.add(hold)
   try {
     return await run()
   } finally {
-    holds--
+    holds.delete(hold)
   }
 }
 
@@ -125,36 +143,44 @@ export function startAutoLock(): () => void {
   let lastTouch = Date.now()
   let timer: ReturnType<typeof setTimeout> | undefined
   const root = document.documentElement
-  const armed = () => snapshot().status === 'open' && snapshot().hasPin && holds === 0
-  const limit = () => (snapshot().data?.settings.autolock_seconds ?? 60) * 1000
-  const lock = () => vault?.lock() ?? Promise.resolve()
+
+  /** Bloqueia se já passou da hora, com o app fora da tela ou parado. */
+  const check = async () => {
+    const { status, hasPin, data } = snapshot()
+    if (status !== 'open' || !hasPin || held()) return
+    const expired = hiddenAt === null
+      ? since(lastTouch) >= IDLE_MS
+      : since(hiddenAt) >= (data?.settings.autolock_seconds ?? 60) * 1000
+    if (!expired) return
+    // Quem estava com o código de recuperação na tela também sai dela.
+    heldGate = null
+    await vault?.lock()
+  }
 
   const onVisibility = () => {
     clearTimeout(timer)
     if (document.visibilityState === 'hidden') {
-      hiddenAt = Date.now()
+      hiddenAt ??= Date.now()
       // Cobre os valores: o sistema pode guardar uma foto desta tela.
       root.classList.add('coberto')
-      if (armed()) timer = setTimeout(() => { if (armed()) void lock() }, limit())
+      timer = setTimeout(() => void check(), (snapshot().data?.settings.autolock_seconds ?? 60) * 1000)
       return
     }
-    const away = hiddenAt === null ? 0 : Date.now() - hiddenAt
-    hiddenAt = null
-    lastTouch = Date.now()
     // Primeiro bloqueia, depois descobre: nada aparece no meio do caminho.
-    const ready = armed() && away >= limit() ? lock() : Promise.resolve()
-    void ready.finally(() => root.classList.remove('coberto'))
+    void check().catch(() => {}).finally(() => {
+      hiddenAt = null
+      lastTouch = Date.now()
+      root.classList.remove('coberto')
+    })
   }
   const onTouch = () => { lastTouch = Date.now() }
-  const idle = setInterval(() => {
-    if (armed() && document.visibilityState === 'visible' && Date.now() - lastTouch >= IDLE_MS) void lock()
-  }, 15_000)
+  const interval = setInterval(() => void check(), 15_000)
 
   document.addEventListener('visibilitychange', onVisibility)
   for (const name of ['pointerdown', 'keydown', 'scroll'] as const) document.addEventListener(name, onTouch, { passive: true, capture: true })
   return () => {
     clearTimeout(timer)
-    clearInterval(idle)
+    clearInterval(interval)
     document.removeEventListener('visibilitychange', onVisibility)
     for (const name of ['pointerdown', 'keydown', 'scroll'] as const) document.removeEventListener(name, onTouch, { capture: true })
   }

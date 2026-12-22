@@ -4,20 +4,20 @@ const FILES = __FILES__
 const PREFIX = 'maxfinance-'
 const CACHE = PREFIX + VERSION
 
-self.addEventListener('install', (event) => {
-  event.waitUntil(
-    caches.open(CACHE).then((cache) =>
-      Promise.all(
-        FILES.map(async ([url, integrity]) => {
-          // `integrity`: se o arquivo baixado não for exatamente o publicado, a instalação falha.
-          const response = await fetch(url, { cache: 'reload', credentials: 'omit', integrity })
-          if (!response.ok || response.redirected) throw new Error(url)
-          await cache.put(url, response)
-        }),
-      ),
-    ),
+/** Baixa o que faltar. `integrity`: se um arquivo não for exatamente o publicado, tudo falha. */
+async function download() {
+  const cache = await caches.open(CACHE)
+  await Promise.all(
+    FILES.map(async ([url, integrity]) => {
+      if (await cache.match(url)) return
+      const response = await fetch(url, { cache: 'reload', credentials: 'omit', integrity })
+      if (!response.ok || response.redirected) throw new Error(url)
+      await cache.put(url, response)
+    }),
   )
-})
+}
+
+self.addEventListener('install', (event) => event.waitUntil(download()))
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
@@ -30,6 +30,8 @@ self.addEventListener('activate', (event) => {
 
 self.addEventListener('message', (event) => {
   if (event.data === 'ATUALIZAR') self.skipWaiting()
+  // O sistema apagou os arquivos guardados, mas não o app: baixa de novo.
+  if (event.data === 'CONSERTAR') event.waitUntil(download().catch(() => {}))
 })
 
 self.addEventListener('fetch', (event) => {

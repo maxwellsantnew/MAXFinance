@@ -24,11 +24,12 @@ export interface GenerationStore {
 export interface DeviceStore {
   /** Chave deste aparelho (HMAC, não exportável). `null` se não existir. */
   getDeviceKey(): Promise<CryptoKey | null>
-  /** Cria (ou troca) a chave deste aparelho. */
-  createDeviceKey(): Promise<CryptoKey>
+  /** Devolve a chave deste aparelho e cria uma se não houver. Nunca troca a que existe: o cofre atual depende dela. */
+  ensureDeviceKey(): Promise<CryptoKey>
   removeDeviceKey(): Promise<void>
   getGuard(): Promise<GuardState>
-  setGuard(state: GuardState): Promise<void>
+  /** Lê, muda e grava de uma vez só: duas janelas não contam a mesma tentativa. */
+  updateGuard(change: (state: GuardState) => GuardState): Promise<GuardState>
 }
 
 export function parseGuard(value: unknown): GuardState {
@@ -149,20 +150,21 @@ export class IndexedDbDevice implements DeviceStore {
     return transact(DEVICE, 'readonly', (tx) => request(tx.objectStore(DEVICE).get(key)))
   }
 
-  private async put(key: string, value: unknown) {
-    await transact(DEVICE, 'readwrite', (tx) => request(tx.objectStore(DEVICE).put(value, key)))
-  }
-
   async getDeviceKey() {
     const key = await this.get('key')
     return key instanceof CryptoKey ? key : null
   }
 
-  async createDeviceKey() {
+  async ensureDeviceKey() {
     // `false`: o navegador usa a chave, mas nunca devolve os bytes dela.
-    const key = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign'])
-    await this.put('key', key)
-    return key
+    const fresh = await crypto.subtle.generateKey({ name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign'])
+    return transact(DEVICE, 'readwrite', async (tx) => {
+      const store = tx.objectStore(DEVICE)
+      const existing: unknown = await request(store.get('key'))
+      if (existing instanceof CryptoKey) return existing
+      await request(store.put(fresh, 'key'))
+      return fresh
+    })
   }
 
   async removeDeviceKey() {
@@ -173,7 +175,12 @@ export class IndexedDbDevice implements DeviceStore {
     return parseGuard(await this.get('guard'))
   }
 
-  setGuard(state: GuardState) {
-    return this.put('guard', state)
+  updateGuard(change: (state: GuardState) => GuardState) {
+    return transact(DEVICE, 'readwrite', async (tx) => {
+      const store = tx.objectStore(DEVICE)
+      const next = change(parseGuard(await request(store.get('guard'))))
+      await request(store.put(next, 'guard'))
+      return next
+    })
   }
 }

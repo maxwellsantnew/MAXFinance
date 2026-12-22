@@ -2,7 +2,7 @@ import { Html, Head, Main, NextScript } from 'next/document'
 
 /**
  * Política de segurança: a página só carrega arquivos do próprio app e não
- * consegue conversar com nenhum outro endereço da internet.
+ * consegue enviar nem buscar nada em outro endereço da internet.
  * ('wasm-unsafe-eval' libera apenas o WebAssembly do Argon2id.)
  */
 const CSP = [

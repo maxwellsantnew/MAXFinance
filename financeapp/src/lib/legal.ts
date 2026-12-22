@@ -8,6 +8,5 @@ export const TERMS_EFFECTIVE_DATE = '22/12/2026'
  */
 export const CONTROLLER = {
   name: '[PREENCHER: nome completo ou razão social]',
-  document: '[PREENCHER: CPF ou CNPJ]',
   contactEmail: '[PREENCHER: e-mail de contato]',
 }

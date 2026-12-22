@@ -2,7 +2,7 @@
  * Escolher, ler e salvar arquivos pelo sistema do aparelho.
  *
  * Enquanto a janela do sistema está aberta, o app fica em segundo plano: o
- * bloqueio automático espera, mas só por um tempo limitado.
+ * bloqueio automático espera (`withoutAutoLock`), mas só por um tempo limitado.
  */
 import { isNativeApp, nativePlatform } from '../native'
 import { isIosBrowser } from '../pwa'
@@ -10,16 +10,7 @@ import { BACKUP_EXTENSION } from './backup'
 import { withoutAutoLock } from './client'
 import { VaultError } from './errors'
 
-const HOLD_LIMIT_MS = 5 * 60_000
 const MAX_FILE_BYTES = 80 * 1024 * 1024
-
-/** Segura o bloqueio até a janela do sistema fechar, no máximo por 5 minutos. */
-async function whileSystemIsOpen<R>(work: Promise<R>): Promise<R> {
-  let timer: ReturnType<typeof setTimeout> | undefined
-  const limit = new Promise<void>((resolve) => { timer = setTimeout(resolve, HOLD_LIMIT_MS) })
-  void withoutAutoLock(() => Promise.race([work.then(() => {}, () => {}), limit])).finally(() => clearTimeout(timer))
-  return work
-}
 
 /** Abre o seletor de arquivos. `null` se a pessoa desistir. */
 export function pickFile(): Promise<File | null> {
@@ -36,7 +27,7 @@ export function pickFile(): Promise<File | null> {
   })
   document.body.append(input)
   input.click()
-  return whileSystemIsOpen(picked)
+  return withoutAutoLock(() => picked)
 }
 
 export async function readTextFile(file: File): Promise<string> {
@@ -94,11 +85,11 @@ async function shareFromApp(name: string, text: string): Promise<SaveResult> {
 
 /** Entrega um arquivo para a pessoa guardar. Chame direto de um toque: o iPhone exige. */
 export async function saveFile(name: string, text: string): Promise<SaveResult> {
-  if (isNativeApp()) return whileSystemIsOpen(shareFromApp(name, text))
+  if (isNativeApp()) return withoutAutoLock(() => shareFromApp(name, text))
   const file = new File([text], name, { type: 'application/octet-stream' })
   if (usesShareSheet() && navigator.canShare?.({ files: [file] })) {
     try {
-      await whileSystemIsOpen(navigator.share({ files: [file] }))
+      await withoutAutoLock(() => navigator.share({ files: [file] }))
       return 'shared'
     } catch (e) {
       if (isCancel(e)) return 'cancelled'
@@ -114,11 +105,11 @@ export async function saveText(name: string, text: string): Promise<SaveResult> 
   try {
     if (isNativeApp()) {
       const { Share } = await import('@capacitor/share')
-      await whileSystemIsOpen(Share.share({ text }))
+      await withoutAutoLock(() => Share.share({ text }))
       return 'shared'
     }
     if (usesShareSheet() && navigator.share) {
-      await whileSystemIsOpen(navigator.share({ text }))
+      await withoutAutoLock(() => navigator.share({ text }))
       return 'shared'
     }
   } catch (e) {

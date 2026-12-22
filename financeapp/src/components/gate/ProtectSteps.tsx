@@ -6,7 +6,7 @@ import Notice from '@/components/security/Notice'
 import PinSetup from '@/components/security/PinSetup'
 import RecoveryCode from '@/components/security/RecoveryCode'
 import { errorMessage } from '@/lib/errors'
-import { getVault, notifyOtherWindows, requestPersistence } from '@/lib/vault/client'
+import { getVault, notifyOtherWindows, requestPersistence, withoutAutoLock } from '@/lib/vault/client'
 import GateStep from './GateStep'
 import { useGateHold } from './use-gate-hold'
 
@@ -24,7 +24,7 @@ export function NewPinSteps({ code, pin, onDone }: { code: string; pin: string; 
     const enable = () => run(async () => {
       setError(null)
       try {
-        await getVault().enableBiometric(pin)
+        await withoutAutoLock(() => getVault().enableBiometric(pin))
         onDone()
       } catch (e) {
         setError(errorMessage(e))

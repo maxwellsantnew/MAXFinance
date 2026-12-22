@@ -145,6 +145,7 @@ div.gate-form > .gate-actions { margin-top: auto; }
 .gate-actions .btn-primary { min-height: 50px; }
 .gate-big { min-height: 54px; font-size: 16px; }
 .gate-link { display: inline-flex; align-items: center; justify-content: center; min-height: 44px; padding: 0 10px; font-size: 14px; font-weight: 600; color: var(--accent); cursor: pointer; text-align: center; }
+.sec-inline-link { padding: 12px 0; margin: -12px 0; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .gate-link-danger { color: var(--negative); }
 @media (hover: hover) { .gate-link:hover { text-decoration: underline; text-underline-offset: 3px; } }
 
