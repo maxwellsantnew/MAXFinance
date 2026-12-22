@@ -1,6 +1,7 @@
 import Link from 'next/link'
 import { useCallback, useEffect, useId, useState } from 'react'
 import { CircleCheck, Layers, PencilLine, Trash2 } from 'lucide-react'
+import { aboutEach } from '@/components/transactions/installments'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import Field from '@/components/ui/Field'
 import Modal from '@/components/ui/Modal'
@@ -112,7 +113,7 @@ export default function Installments() {
               </div>
               <div>
                 <BigMoney cents={g.left_cents} />
-                <p className="card-lead">{g.left_count === 1 ? 'na última parcela' : `em ${g.left_count} parcelas de ${money(g.installment_cents)}`}</p>
+                <p className="card-lead">{g.left_count === 1 ? 'na última parcela' : `em ${g.left_count} parcelas de ${aboutEach(g.left_cents, g.left_count, money)}`}</p>
               </div>
               <div>
                 <Meter percent={(paid / g.total) * 100} label={`Parcelas que já foram de ${g.description}`} />

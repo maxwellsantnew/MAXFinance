@@ -5,7 +5,7 @@ import Modal from '@/components/ui/Modal'
 import { AppError, errorMessage } from '@/lib/errors'
 import { CATEGORY_ICONS } from '@/lib/categories'
 import { formatDateBR, formatDayMonth, monthLabel, todayLocal } from '@/lib/dates'
-import type { InvoiceStatus, InvoiceSummary } from '@/lib/invoice'
+import { isPaidOff, type InvoiceStatus, type InvoiceSummary } from '@/lib/invoice'
 import { formatCentsForInput, parseBRL } from '@/lib/money'
 import { useAccounts, useCreateCard, useMoney, usePayInvoice, useTransactions, useUpdateCard, type CardWithInvoices } from '@/lib/queries'
 import { useUI } from '@/lib/store'
@@ -108,6 +108,7 @@ export function CardForm({ open, onClose, editing, onArchive, onDelete }: CardFo
           <input id={id('due')} className="fin-input" type="number" inputMode="numeric" min={1} max={31} value={due} onChange={(e) => setDue(e.target.value)} aria-invalid={!!errors.due_day || undefined} />
         </Field>
       </div>
+      {editing && <p className="field-hint">Vale para compras novas. As antigas não mudam de fatura.</p>}
       <Field label="Conta que paga a fatura" htmlFor={id('pay')}>
         <select id={id('pay')} className="fin-select" value={payAccount} onChange={(e) => setPayAccount(e.target.value)}>
           <option value="">Escolher na hora</option>
@@ -162,11 +163,13 @@ export function InvoicesDialog({ card, onClose }: { card: CardWithInvoices | nul
       setError(check.success ? 'Informe um valor válido' : check.error.issues[0].message)
       return
     }
+    setError(null)
     try {
       await pay.mutateAsync({ id: card.id, input: check.data })
       toast('Pagamento da fatura registrado.')
       setPaying(false)
     } catch (e) {
+      if (e instanceof AppError && e.fields?.amount_cents && selected) setError(`Falta pagar só ${money(selected.remaining_cents)}`)
       toast(errorMessage(e), 'error')
     }
   }
@@ -189,7 +192,9 @@ export function InvoicesDialog({ card, onClose }: { card: CardWithInvoices | nul
         <section className="note-card space-y-2" aria-live="polite" aria-label={`Fatura de ${monthLabel(selected.invoice_month, 'long')}`}>
           <div className="flex items-center justify-between gap-2">
             <p className="text-xs text-muted">Falta pagar</p>
-            {invoiceState(selected, card) === 'futura' ? <span className="status-tag text-muted"><CalendarDays size={14} aria-hidden /> Futura</span> : <InvoiceStatusTag status={selected.status} />}
+            {isPaidOff(selected) ? <InvoiceStatusTag status="paga" />
+              : invoiceState(selected, card) === 'futura' ? <span className="status-tag text-muted"><CalendarDays size={14} aria-hidden /> Futura</span>
+                : <InvoiceStatusTag status={selected.status} />}
           </div>
           <p className="big-number">{money(selected.remaining_cents)}</p>
           <p className="text-xs text-muted">

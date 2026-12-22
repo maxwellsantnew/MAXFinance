@@ -532,3 +532,34 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
 
 /* Números alinhados em colunas */
 .num, .page { font-variant-numeric: tabular-nums; }
+
+/* ---------------------------------------------------------------------------
+   Toque, telas estreitas e teclado
+   --------------------------------------------------------------------------- */
+
+/* Com o teclado aberto, a janela fica inteira na parte da tela que ele não cobre (ui/keyboard.ts). */
+.modal-overlay { padding-bottom: var(--keyboard-inset, 0px); }
+.modal-sheet { max-height: min(calc(100dvh - 12px - env(safe-area-inset-top)), calc(var(--visible-height, 100dvh) - 12px)); }
+@media (min-width: 768px) {
+  .modal-overlay { padding-bottom: calc(24px + var(--keyboard-inset, 0px)); }
+  .modal-sheet { max-height: calc(var(--visible-height, 100dvh) - 48px); }
+}
+
+/* Área de toque de 44px sem aumentar o desenho. Na horizontal o texto já é largo. */
+.pending-chip { position: relative; }
+.pending-chip::after { content: ''; position: absolute; inset: -7px -2px; }
+/* Em um link no meio do texto, o espaço de cima e de baixo não empurra as outras linhas. */
+a.text-link { padding: 12px 0; margin: -12px 0; }
+
+/* Na opção escolhida o fundo é colorido: o texto mais apagado perde contraste. */
+.choice[aria-checked='true'] .text-muted { color: var(--text-secondary); }
+
+/* Telas de 320px: sino, seletor de mês e engrenagem precisam caber juntos. */
+@media (max-width: 359px) {
+  .app-topbar:has(.month-selector) { gap: 2px; padding-left: calc(6px + env(safe-area-inset-left)); padding-right: calc(6px + env(safe-area-inset-right)); }
+  .app-topbar:has(.month-selector) > div:last-child { gap: 2px; }
+  .app-topbar .month-selector { gap: 0; }
+  .app-topbar .month-name { min-width: 62px; font-size: 13px; }
+  .app-topbar .month-back { font-size: 11px; letter-spacing: -0.01em; }
+  .app-topbar .pending-chip { padding: 6px 8px; }
+}

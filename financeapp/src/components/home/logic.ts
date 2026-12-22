@@ -1,6 +1,7 @@
 /** Regras de tela do Início. Tudo puro, para poder testar. */
 import { formatLongDate, type ISODate } from '@/lib/dates'
 import type { HomeBlockId, Settings } from '@/lib/engine/schema'
+import type { Due } from '@/lib/engine/planning'
 import type { FreeUntilPayday } from '@/lib/queries'
 import { capitalize, friendlyDate } from '@/components/plans/logic'
 
@@ -18,6 +19,11 @@ export function homeBlocks(settings: Pick<Settings, 'home' | 'mode'>, isCurrentM
     .map((b) => b.id)
     .filter((id) => settings.mode !== 'simples' || SIMPLE.includes(id))
     .filter((id) => isCurrentMonth || !ONLY_NOW.includes(id))
+}
+
+/** Onde se resolve cada tipo de conta a pagar. */
+export function dueHref(kind: Due['kind']): string {
+  return kind === 'invoice' ? '/bancos#cartoes' : kind === 'debt' ? '/planos#dividas' : '/contas'
 }
 
 /** Altura aproximada de cada bloco, só para equilibrar as colunas do computador. */

@@ -2,17 +2,17 @@ import { useState } from 'react'
 import { CalendarCheck, Plus } from 'lucide-react'
 import { useSelectedMonth } from '@/hooks/useSelectedMonth'
 import { errorMessage } from '@/lib/errors'
-import { monthLabel, todayLocal } from '@/lib/dates'
-import { useBillAction, useIncomeAction, useMoney, useMonth, useRecurringBills, useRecurringIncomes } from '@/lib/queries'
+import { monthLabel } from '@/lib/dates'
+import { useBillAction, useIncomeAction, useMoney, useMonth, useRecurringBills, useRecurringIncomes, useToday } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { BillOccurrence, IncomeOccurrence, RecurringBill, RecurringIncome } from '@/lib/types'
-import { BillRow, IncomeRow } from './BillRow'
+import { BillRow, IncomeRow, StartsLater } from './BillRow'
 import RecurringForm from './RecurringForm'
 import SettleDialog, { type SettleTarget } from './SettleDialog'
 
 export default function BillsView() {
   const [month] = useSelectedMonth()
-  const today = todayLocal()
+  const today = useToday()
   const overview = useMonth(month)
   const recurringBills = useRecurringBills().data
   const recurringIncomes = useRecurringIncomes().data
@@ -29,6 +29,9 @@ export default function BillsView() {
   const bills = overview.data?.bills ?? []
   const incomes = overview.data?.incomes ?? []
   const olderOverdue = (overview.data?.overdue ?? []).filter((o) => o.month < month)
+  const later = <T extends RecurringBill | RecurringIncome>(rows: T[] | undefined) =>
+    (rows ?? []).filter((r) => r.active && r.start_month > month && (r.end_month === null || r.end_month >= r.start_month))
+  const [laterBills, laterIncomes] = [later(recurringBills), later(recurringIncomes)]
   const of = (status: BillOccurrence['status']) => bills.filter((b) => b.status === status)
   const [pending, paid, skipped] = [of('pending'), of('paid'), of('skipped')]
   const sum = (rows: BillOccurrence[]) => rows.reduce((a, b) => a + b.amount_cents, 0)
@@ -90,7 +93,16 @@ export default function BillsView() {
       {group('Atrasadas de outros meses', olderOverdue)}
       {group('Falta pagar', pending)}
 
-      {overview.isSuccess && bills.length === 0 && (
+      {laterBills.length > 0 && (
+        <section aria-label="Contas que começam depois">
+          <h2 className="group-title">Começam depois</h2>
+          <ul className="glass rounded-2xl list">
+            {laterBills.map((b) => <StartsLater key={b.id} item={b} category={b.category} money={money} onEdit={() => setEditingBill(b)} />)}
+          </ul>
+        </section>
+      )}
+
+      {overview.isSuccess && bills.length + laterBills.length === 0 && (
         <div className="empty">
           <CalendarCheck size={32} aria-hidden />
           <p className="font-semibold">Nenhuma conta fixa em {monthLabel(month, 'long')}</p>
@@ -103,9 +115,14 @@ export default function BillsView() {
           <h2 className="group-title">Rendas fixas</h2>
           <button type="button" className="link-btn" onClick={() => setFormKind('income')}><Plus size={16} aria-hidden /> Renda fixa</button>
         </div>
-        {incomes.length === 0
+        {incomes.length + laterIncomes.length === 0
           ? <p className="text-sm text-muted">Cadastre seu salário. O app usa o dia dele para calcular quanto está livre até lá.</p>
-          : <ul className="glass rounded-2xl list">{incomes.map(incomeRow)}</ul>}
+          : (
+            <ul className="glass rounded-2xl list">
+              {incomes.map(incomeRow)}
+              {laterIncomes.map((i) => <StartsLater key={i.id} item={i} category="receita" money={money} onEdit={() => setEditingIncome(i)} />)}
+            </ul>
+          )}
       </section>
 
       {group('Pagas', paid)}

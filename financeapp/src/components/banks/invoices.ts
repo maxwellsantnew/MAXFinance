@@ -1,5 +1,5 @@
 import { todayLocal } from '@/lib/dates'
-import { invoiceMonthFor, type InvoiceSummary } from '@/lib/invoice'
+import { invoiceMonthFor, isPaidOff, type InvoiceSummary } from '@/lib/invoice'
 import type { CardWithInvoices } from '@/lib/queries'
 
 /** Faturas a pagar da mais antiga para a mais nova; as pagas, ao contrário. */
@@ -15,5 +15,6 @@ export function invoiceToPay(card: CardWithInvoices): InvoiceSummary | null {
 
 /** Estado em palavra. As faturas depois da atual também são "abertas" no motor, mas só existem pelas parcelas. */
 export function invoiceState(invoice: InvoiceSummary, card: CardWithInvoices): string {
-  return invoice.status === 'aberta' && invoice.invoice_month > invoiceMonthFor(todayLocal(), card) ? 'futura' : invoice.status
+  if (invoice.status !== 'aberta') return invoice.status
+  return `${invoice.invoice_month > invoiceMonthFor(todayLocal(), card) ? 'futura' : 'aberta'}${isPaidOff(invoice) ? ', já paga' : ''}`
 }

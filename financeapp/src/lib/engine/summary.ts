@@ -2,13 +2,15 @@
  * Resumo do mês em texto, feito no próprio aparelho com regras simples.
  * Substitui o antigo chat com IA, que mandava os dados para fora.
  */
-import { addMonths, currentMonthKey, daysBetween, monthEnd, monthLabel, todayLocal, type ISODate, type MonthKey } from '../dates'
+import { addMonths, daysBetween, monthEnd, monthKey, monthLabel, todayLocal, type ISODate, type MonthKey } from '../dates'
 import { formatBRL } from '../money'
-import { analytics, monthOverview } from './ledger'
-import { freedomLine, limitUsage } from './planning'
+import { analytics } from './ledger'
+import { freedomLine, limitUsage, overdueDues, type Due } from './planning'
 import type { VaultData } from './schema'
 
 export interface Insight { tone: 'good' | 'warn' | 'info'; text: string }
+
+const lateText = (d: Due) => (d.kind === 'bill' ? `A conta "${d.label}"` : d.kind === 'debt' ? `A parcela de "${d.label}"` : `A ${d.label.replace('Fatura', 'fatura')}`)
 
 export function monthInsights(data: VaultData, month: MonthKey, today: ISODate = todayLocal()): Insight[] {
   const out: Insight[] = []
@@ -16,17 +18,19 @@ export function monthInsights(data: VaultData, month: MonthKey, today: ISODate =
   const money = (cents: number) => (data.settings.hide_values ? 'R$ ••••' : formatBRL(cents))
   const stats = analytics(data, month)
   const current = stats.trend[stats.trend.length - 1]
-  const past = stats.trend.slice(0, -1).filter((m) => m.expense_cents > 0).slice(-3)
+  // Mês que só tem parcela de compra antiga não mostra como a pessoa gasta: puxaria a média para baixo.
+  const lived = new Set(data.transactions.filter((t) => t.type === 'expense' && t.category !== 'ajuste' && !t.installment_group).map((t) => monthKey(t.occurred_on)))
+  const past = stats.trend.slice(0, -1).filter((m) => m.expense_cents > 0 && lived.has(m.month)).slice(-3)
   const average = past.length > 0 ? Math.round(past.reduce((a, m) => a + m.expense_cents, 0) / past.length) : null
-  const closed = month < currentMonthKey(new Date(`${today}T12:00:00-03:00`))
-  const { overdue } = monthOverview(data, month, today)
+  const closed = month < monthKey(today)
+  const overdue = overdueDues(data, today)
 
   if (overdue.length > 0) {
     const sum = overdue.reduce((a, b) => a + b.amount_cents, 0)
     out.push({
       tone: 'warn',
       text: overdue.length === 1
-        ? `A conta "${overdue[0].bill.name}" está atrasada (${money(sum)}).`
+        ? `${lateText(overdue[0])} está atrasada (${money(sum)}).`
         : `Há ${overdue.length} contas atrasadas, somando ${money(sum)}.`,
     })
   }

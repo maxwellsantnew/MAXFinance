@@ -11,12 +11,12 @@ import { AppError, errorMessage } from '@/lib/errors'
 import {
   EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENT_METHOD_LABELS, PAYMENT_METHODS, type Category, type PaymentMethod,
 } from '@/lib/categories'
-import { isValidISODate, monthKey, monthLabel, monthStart, todayLocal, type MonthKey } from '@/lib/dates'
-import { invoiceMonthFor } from '@/lib/invoice'
+import { formatDateBR, isValidISODate, monthKey, monthLabel, monthStart, todayLocal, type MonthKey } from '@/lib/dates'
+import { invoiceMonthFor, type InvoiceSummary } from '@/lib/invoice'
 import { formatCentsForInput, parseBRL } from '@/lib/money'
 import * as ledger from '@/lib/engine/ledger'
 import type { VaultData } from '@/lib/engine/schema'
-import { useAccounts, useCards, useChange, useCreateInstallments, useCreateTransaction, useMoney } from '@/lib/queries'
+import { useAccounts, useCards, useChange, useCreateInstallments, useCreateTransaction, useMoney, usePendingMatch } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Transaction, TransactionType } from '@/lib/types'
 import { installmentCreateSchema, MAX_INSTALLMENTS, transactionCreateSchema, type TransactionCreateInput } from '@/lib/validation'
@@ -97,6 +97,12 @@ const saveEdit = (d: VaultData, { id, input, all }: EditVars) => {
   const row = ledger.updateTransaction(d, id, input)
   if (all && row.installment_group) ledger.updateInstallments(d, row.installment_group, { description: row.description, category: row.category })
 }
+
+/** Escolhe a fatura e já escreve o que falta pagar nela, se o campo estiver em branco. */
+const fillInvoice = (form: FormState, invoice: InvoiceSummary): FormState => ({
+  ...form, invoice_month: invoice.invoice_month,
+  amount: form.amount.trim() === '' && invoice.remaining_cents > 0 ? formatCentsForInput(invoice.remaining_cents) : form.amount,
+})
 
 export default function TransactionForm({ open, onClose, month, editing, copyOf, onRepeat, onDelete }: Props) {
   const ids = useId()
@@ -180,10 +186,15 @@ export default function TransactionForm({ open, onClose, month, editing, copyOf,
     const { unpaid, paid } = groupInvoices(targetCard)
     return [...paid.filter((i) => i.invoice_month === form.invoice_month), ...unpaid]
   }, [targetCard, form.invoice_month])
+  /** Tira o valor que o app escreveu para a fatura anterior; o que a pessoa digitou fica. */
+  const withoutFilled = (f: FormState): FormState => {
+    const invoice = editing ? undefined : invoiceOptions.find((i) => i.invoice_month === f.invoice_month)
+    return invoice && f.amount === formatCentsForInput(invoice.remaining_cents) ? { ...f, amount: '' } : f
+  }
   useEffect(() => {
     if (!targetCard || form.invoice_month) return
     const pick = invoiceToPay(targetCard)
-    if (pick) setForm((f) => ({ ...f, invoice_month: pick.invoice_month }))
+    if (pick) setForm((f) => fillInvoice(f, pick))
   }, [targetCard, form.invoice_month])
 
   const sourceCard = form.type === 'expense' && form.source?.kind === 'card' ? cards?.find((c) => c.id === form.source?.id) : undefined
@@ -193,6 +204,12 @@ export default function TransactionForm({ open, onClose, month, editing, copyOf,
   const split = canSplit && (form.installments.custom || (count ?? 0) > 1)
   const inProgress = split && form.installments.ongoing
   const busy = create.isPending || update.isPending || createInstallments.isPending
+  const match = usePendingMatch(
+    open && !editing && !split && form.type !== 'transfer' && cents !== null && cents > 0 && isValidISODate(form.occurred_on)
+      ? { type: form.type, amount_cents: cents, occurred_on: form.occurred_on } : null,
+  ).data
+  // O saldo informado ao criar a conta já inclui o que aconteceu antes daquele dia.
+  const beforeOpening = accounts?.find((a) => [form.source?.id, form.type === 'transfer' ? form.target?.id : undefined].includes(a.id) && form.occurred_on < a.opening_date)
   const linked = !!(editing?.bill_occurrence_id || editing?.income_occurrence_id)
   const group = editing?.installment_group
 
@@ -305,7 +322,7 @@ export default function TransactionForm({ open, onClose, month, editing, copyOf,
         {noSources && (
           <p role="alert" className="note note-warning">
             <Info size={16} aria-hidden />
-            <span>Você ainda não cadastrou de onde sai o dinheiro. <Link href="/bancos" className="underline font-semibold" onClick={onClose}>Cadastrar conta ou cartão</Link></span>
+            <span>Você ainda não cadastrou de onde sai o dinheiro. <Link href="/bancos" className="text-link" onClick={onClose}>Cadastrar conta ou cartão</Link></span>
           </p>
         )}
         {group && (
@@ -335,6 +352,16 @@ export default function TransactionForm({ open, onClose, month, editing, copyOf,
             aria-invalid={!!errors.amount_cents || undefined} aria-describedby={errors.amount_cents ? `${id('amount')}-error` : undefined}
             onChange={(e) => set('amount', e.target.value.replace(/[^0-9,.]/g, ''))} />
         </Field>
+
+        {match && (
+          <p className="note note-warning" role="status">
+            <Info size={16} aria-hidden />
+            <span>
+              Parece a {match.kind === 'bill' ? 'conta' : 'renda'} fixa <strong>{match.label}</strong>. Marque como {match.kind === 'bill' ? 'paga' : 'recebida'} em{' '}
+              <Link href="/contas" className="text-link" onClick={onClose}>Contas</Link> para não contar duas vezes.
+            </span>
+          </p>
+        )}
 
         <Field label={form.type === 'transfer' ? 'Descrição (opcional)' : 'Descrição'} htmlFor={id('description')} error={errors.description}>
           <input id={id('description')} className="fin-input" maxLength={120} autoComplete="off" value={form.description}
@@ -375,12 +402,15 @@ export default function TransactionForm({ open, onClose, month, editing, copyOf,
         {form.type === 'transfer' && (
           <>
             <Field label="Para onde vai (conta ou fatura do cartão)" htmlFor={id('target')} error={errors.transfer_account_id}>
-              <SourceSelect id={id('target')} value={form.target} onChange={(s) => setForm((f) => ({ ...f, target: s, invoice_month: '' }))}
+              <SourceSelect id={id('target')} value={form.target} onChange={(s) => setForm((f) => ({ ...withoutFilled(f), target: s, invoice_month: '' }))}
                 accounts={(accounts ?? []).filter((a) => a.id !== form.source?.id)} cards={cards ?? []} placeholder="Escolha o destino" invalid={!!errors.transfer_account_id} />
             </Field>
             {targetCard && (
               <Field label="Qual fatura" htmlFor={id('invoice')} error={errors.invoice_month}>
-                <select id={id('invoice')} className="fin-select" value={form.invoice_month} onChange={(e) => set('invoice_month', e.target.value)}>
+                <select id={id('invoice')} className="fin-select" value={form.invoice_month} onChange={(e) => {
+                  const next = invoiceOptions.find((i) => i.invoice_month === e.target.value)
+                  if (next) setForm((f) => fillInvoice(withoutFilled(f), next))
+                }}>
                   {invoiceOptions.map((i) => (
                     <option key={i.invoice_month} value={i.invoice_month}>{monthLabel(i.invoice_month)}, {targetCard && invoiceState(i, targetCard)}, falta {money(i.remaining_cents)}</option>
                   ))}
@@ -396,6 +426,13 @@ export default function TransactionForm({ open, onClose, month, editing, copyOf,
             <input id={id('date')} type="date" className="fin-input" value={form.occurred_on} required aria-invalid={!!errors.occurred_on || undefined}
               onChange={(e) => set('occurred_on', e.target.value)} />
           </Field>
+        )}
+
+        {beforeOpening && isValidISODate(form.occurred_on) && (
+          <p className="note" role="status">
+            <Info size={16} aria-hidden />
+            <span>Esta data é antes de {formatDateBR(beforeOpening.opening_date)}, o dia do saldo que você informou em {beforeOpening.name}. Entra na lista, mas o saldo não muda.</span>
+          </p>
         )}
 
         {form.type === 'expense' && form.source?.kind !== 'card' && !isAdjustment && (

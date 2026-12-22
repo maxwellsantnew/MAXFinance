@@ -7,7 +7,7 @@
  */
 import { AppError } from '../errors'
 import {
-  addDays, addMonths, currentMonthKey, dateInMonth, daysBetween, monthDiff, monthEnd, monthKey, monthStart, todayLocal,
+  addDays, addMonths, dateInMonth, dayOfMonth, daysBetween, monthDiff, monthEnd, monthKey, monthStart, todayLocal,
   type ISODate, type MonthKey,
 } from '../dates'
 import { invoiceDates, invoiceMonthFor } from '../invoice'
@@ -375,6 +375,28 @@ export function upcomingDues(data: VaultData, today: ISODate = todayLocal(), day
     .sort((a, b) => (a.due_on ?? '').localeCompare(b.due_on ?? ''))
 }
 
+/** O que já venceu e não foi pago: contas fixas, faturas e parcelas de dívida. */
+export const overdueDues = (data: VaultData, today: ISODate = todayLocal()): Due[] =>
+  upcomingDues(data, today, 0).filter((d) => d.due_on !== null && d.due_on < today)
+
+/**
+ * Conta ou renda fixa em aberto, com o mesmo valor e em data próxima. Quem lança à
+ * mão algo assim costuma estar pagando essa conta, e ela seria contada duas vezes.
+ */
+export function pendingMatch(
+  data: VaultData, entry: { type: 'expense' | 'income'; amount_cents: number; occurred_on: ISODate }, days = 5,
+): { kind: 'bill' | 'income'; label: string } | null {
+  const [from, to] = [addDays(entry.occurred_on, -days), addDays(entry.occurred_on, days)]
+  const near = (on: ISODate | null, cents: number) => cents === entry.amount_cents && on !== null && on >= from && on <= to
+  for (const month of new Set([monthKey(from), monthKey(to)])) {
+    const found = entry.type === 'expense'
+      ? pendingBills(data, month).find((b) => near(b.due_on, b.amount_cents))
+      : pendingIncomes(data, month).find((i) => near(i.expected_on, i.amount_cents))
+    if (found) return { kind: entry.type === 'expense' ? 'bill' : 'income', label: found.label }
+  }
+  return null
+}
+
 // Livre até o salário -------------------------------------------------------------------------------
 const roundUp = (cents: number, step: number) => Math.ceil(cents / step) * step
 const roundDown = (cents: number, step: number) => Math.floor(cents / step) * step
@@ -471,44 +493,81 @@ export interface ProjectedMonth {
   balance_cents: number
 }
 
-export function projectMonths(data: VaultData, count: number, today: ISODate = todayLocal()): ProjectedMonth[] {
-  const first = monthKey(today)
-  const balances = balancesAsOf(data, today)
-  const goals = listGoals(data, today).filter((g) => !g.archived)
-  const typical = typicalVariableSpending(data, first)
-  const spentNow = sumOf(data.transactions.filter((t) => isVariable(t) && monthKey(t.occurred_on) === first), (t) => t.amount_cents)
-  const spreadOver = (dues: Due[]) => {
-    const map = new Map<MonthKey, number>()
-    // O que está atrasado pesa no mês atual.
-    for (const d of dues) if (d.due_on) map.set(later(first, monthKey(d.due_on)), (map.get(later(first, monthKey(d.due_on))) ?? 0) + d.amount_cents)
-    return map
-  }
-  const invoices = spreadOver(unpaidInvoices(data, today))
-  const debts = spreadOver(unpaidDebts(data))
-  const scheduled = spreadOver(scheduledOutflows(data, today))
-  const goalLeft = new Map(goals.map((g) => [g.id, g.missing_cents]))
+/** O menor saldo de um dia: o que vence sai antes de o dinheiro do mesmo dia entrar. */
+export interface ProjectedDay { on: ISODate; low_cents: number }
 
-  let balance = sumOf(spendableAccounts(data), (a) => balances.get(a.id) ?? 0) - sumOf(goals, (g) => g.reserved_cents)
-  return Array.from({ length: count }, (_, i) => {
-    const month = addMonths(first, i)
-    const income = sumOf(pendingIncomes(data, month), (x) => x.amount_cents)
-    const bills = sumOf(pendingBills(data, month), (x) => x.amount_cents) + (i === 0 ? sumOf(overdueBills(data, first), (x) => x.amount_cents) : 0)
-    let goalsCents = 0
-    for (const g of goals) {
-      const left = goalLeft.get(g.id) ?? 0
+/**
+ * Projeta mês a mês e dia a dia. O fim do mês sozinho engana: com salário no dia 28 e
+ * aluguel no dia 5, o mês fecha bem e mesmo assim o dinheiro acaba no meio dele.
+ */
+function project(data: VaultData, count: number, today: ISODate): { months: ProjectedMonth[]; days: ProjectedDay[] } {
+  const first = monthKey(today)
+  const last = monthEnd(addMonths(first, count - 1))
+  const months: ProjectedMonth[] = Array.from({ length: count }, (_, i) => ({
+    month: addMonths(first, i), income_cents: 0, bills_cents: 0, invoices_cents: 0, debts_cents: 0, goals_cents: 0, variable_cents: 0, balance_cents: 0,
+  }))
+  const flow = Array.from({ length: daysBetween(today, last) + 1 }, () => ({ out: 0, in: 0 }))
+  const move = (kind: 'income' | 'bills' | 'invoices' | 'debts' | 'goals' | 'variable', cents: number, date: ISODate | null, month?: MonthKey) => {
+    // O que está atrasado, ou sem data, pesa hoje.
+    const on = date === null || date < today ? today : date
+    const row = months[monthDiff(first, month ?? monthKey(on))]
+    if (row) row[`${kind}_cents`] += cents
+    const day = flow[daysBetween(today, on)]
+    if (day) day[kind === 'income' ? 'in' : 'out'] += cents
+  }
+
+  for (const d of overdueBills(data, first)) move('bills', d.amount_cents, d.due_on)
+  for (const d of unpaidInvoices(data, today)) move('invoices', d.amount_cents, d.due_on)
+  for (const d of unpaidDebts(data)) move('debts', d.amount_cents, d.due_on)
+  for (const d of scheduledOutflows(data, today)) move('bills', d.amount_cents, d.due_on)
+  const payday = nextPayday(data, today).date
+  for (const { month } of months) {
+    for (const d of pendingBills(data, month)) move('bills', d.amount_cents, d.due_on)
+    // Renda que já devia ter caído e não foi marcada: não ajuda antes do próximo salário, como no "Livre".
+    for (const i of pendingIncomes(data, month)) move('income', i.amount_cents, i.expected_on <= today ? payday : i.expected_on, month)
+  }
+
+  const goals = listGoals(data, today).filter((g) => !g.archived)
+  for (const g of goals) {
+    let left = g.missing_cents
+    months.forEach(({ month }, i) => {
       const put = Math.min(left, i === 0 ? g.pending_this_month_cents : g.monthly_cents)
-      goalLeft.set(g.id, left - put)
-      goalsCents += put
-    }
-    const variable = i === 0 ? Math.max(0, (typical ?? 0) - spentNow) : (typical ?? 0)
-    const row = {
-      month, income_cents: income, bills_cents: bills + (scheduled.get(month) ?? 0), invoices_cents: invoices.get(month) ?? 0,
-      debts_cents: debts.get(month) ?? 0, goals_cents: goalsCents, variable_cents: variable,
-    }
-    balance += row.income_cents - row.bills_cents - row.invoices_cents - row.debts_cents - row.goals_cents - row.variable_cents
-    return { ...row, balance_cents: balance }
+      left -= put
+      // Neste mês o "Livre" já separa o valor da meta; nos outros, há até o fim do mês para guardar.
+      if (put > 0) move('goals', put, i === 0 ? today : monthEnd(month))
+    })
+  }
+
+  const typical = typicalVariableSpending(data, first) ?? 0
+  const spentNow = sumOf(data.transactions.filter((t) => isVariable(t) && monthKey(t.occurred_on) === first), (t) => t.amount_cents)
+  months.forEach(({ month }, i) => {
+    const total = i === 0 ? Math.max(0, typical - spentNow) : typical
+    if (total === 0) return
+    // Mercado e transporte saem um pouco por dia, e não tudo de uma vez.
+    const from = i === 0 ? today : monthStart(month)
+    const days = daysBetween(from, monthEnd(month)) + 1
+    const until = (n: number) => Math.round((total * n) / days)
+    for (let n = 0; n < days; n++) move('variable', until(n + 1) - until(n), addDays(from, n))
   })
+
+  const balances = balancesAsOf(data, today)
+  const start = sumOf(spendableAccounts(data), (a) => balances.get(a.id) ?? 0) - sumOf(goals, (g) => g.reserved_cents)
+  let balance = start
+  for (const m of months) {
+    balance += m.income_cents - m.bills_cents - m.invoices_cents - m.debts_cents - m.goals_cents - m.variable_cents
+    m.balance_cents = balance
+  }
+  let cash = start
+  const days = flow.map((day, i) => {
+    const low_cents = cash - day.out
+    cash = low_cents + day.in
+    return { on: addDays(today, i), low_cents }
+  })
+  return { months, days }
 }
+
+export const projectMonths = (data: VaultData, count: number, today: ISODate = todayLocal()): ProjectedMonth[] =>
+  project(data, count, today).months
 
 // Posso comprar? ------------------------------------------------------------------------------------------
 export interface PurchaseTest {
@@ -528,26 +587,35 @@ export function canBuy(data: VaultData, test: PurchaseTest, today: ISODate = tod
   const first = monthKey(today)
   const free = freeUntilPayday(data, today)
   const startMonth = card ? invoiceMonthFor(on, card) : monthKey(on)
-  const base = projectMonths(data, HORIZON_MAX + 12, today)
+  const base = project(data, HORIZON_MAX + 12, today)
+  /** Comprando `delay` meses depois, no mesmo dia do mês. */
+  const buyDay = (delay: number) => (delay === 0 ? on : dateInMonth(addMonths(monthKey(on), delay), dayOfMonth(on)))
+  const dueDay = (n: number) => (card ? invoiceDates(addMonths(startMonth, n), card).dueOn : buyDay(n))
 
   const evaluate = (installments: number, delay: number) => {
     const amounts = splitInstallments(test.total_cents, installments)
     const start = monthDiff(first, startMonth) + delay
     const length = Math.min(HORIZON_MAX, Math.max(12, start + installments))
+    const payments = new Map(amounts.map((cents, i) => [dueDay(delay + i), cents]))
+    const months = base.months.slice(0, length).map((m, i) => ({
+      ...m, payment_cents: amounts[i - start] ?? 0, after_cents: 0,
+      /** O menor saldo do mês, sem e com a compra. */
+      lowest_cents: Number.POSITIVE_INFINITY, lowest_after_cents: Number.POSITIVE_INFINITY,
+    }))
+    const bought = buyDay(delay)
     let paid = 0
-    let worst = { month: first, balance_cents: Number.POSITIVE_INFINITY }
-    const months = base.slice(0, length).map((m, i) => {
-      const payment = amounts[i - start] ?? 0
-      paid += payment
-      const after = m.balance_cents - paid
-      // Antes da primeira parcela a compra não muda nada.
-      if (i >= start && after < worst.balance_cents) worst = { month: m.month, balance_cents: after }
-      return { ...m, payment_cents: payment, after_cents: after }
-    })
-    // Pago antes do próximo salário: precisa caber no que está livre agora.
-    const firstDue = card ? invoiceDates(addMonths(startMonth, delay), card).dueOn : dateInMonth(addMonths(monthKey(on), delay), Number(on.slice(8)))
-    const now = firstDue < free.payday ? free.max_cents - (amounts[0] ?? 0) : null
-    if (now !== null && now < worst.balance_cents) worst = { month: first, balance_cents: now }
+    let worst = { on: bought, balance_cents: Number.POSITIVE_INFINITY }
+    for (const day of base.days) {
+      const m = months[monthDiff(first, monthKey(day.on))]
+      if (!m) break
+      paid += payments.get(day.on) ?? 0
+      const after = day.low_cents - paid
+      m.lowest_cents = Math.min(m.lowest_cents, day.low_cents)
+      m.lowest_after_cents = Math.min(m.lowest_after_cents, after)
+      m.after_cents = m.balance_cents - paid
+      // Conta desde o dia da compra: um aperto que vem antes do primeiro pagamento também importa.
+      if (day.on >= bought && after < worst.balance_cents) worst = { on: day.on, balance_cents: after }
+    }
     const verdict: Verdict = worst.balance_cents < 0 ? 'nao_cabe' : worst.balance_cents < free.margin_cents ? 'apertado' : 'cabe'
     return { months, worst, verdict, installment_cents: amounts[0] ?? 0, last_month: addMonths(startMonth, delay + installments - 1) }
   }
@@ -564,20 +632,21 @@ export function canBuy(data: VaultData, test: PurchaseTest, today: ISODate = tod
     }
   }
   const cardView = card ? listCards(data, today).find((c) => c.id === card.id) : undefined
-  const alreadyShort = base.slice(0, main.months.length).find((m) => m.balance_cents < 0)
+  const alreadyShort = main.months.find((m) => m.month >= monthKey(on) && m.lowest_cents < 0)
   return {
     verdict: main.verdict,
     installment_cents: main.installment_cents,
     first_month: startMonth,
     last_month: main.last_month,
     months: main.months,
-    tightest_month: main.worst.month,
+    /** O dia em que sobra menos dinheiro. */
+    tightest_on: main.worst.on,
     tightest_balance_cents: main.worst.balance_cents,
     short_by_cents: Math.max(0, -main.worst.balance_cents),
     fits_from: fitsFrom,
     fits_with_installments: fitsWith,
     over_card_limit: cardView ? test.total_cents > cardView.available_cents : false,
-    /** Mesmo sem a compra, já falta dinheiro neste mês. */
+    /** Mesmo sem a compra, já falta dinheiro em algum dia deste mês. */
     already_short_month: alreadyShort?.month ?? null,
     has_history: typicalVariableSpending(data, first) !== null,
     has_income: data.recurring_incomes.some((i) => i.active),

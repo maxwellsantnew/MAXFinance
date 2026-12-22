@@ -1,9 +1,10 @@
+import Link from 'next/link'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Plus } from 'lucide-react'
+import { LayoutDashboard, Plus } from 'lucide-react'
 import { useSelectedMonth } from '@/hooks/useSelectedMonth'
-import { currentMonthKey, monthLabel, todayLocal, type MonthKey } from '@/lib/dates'
+import { monthKey, monthLabel, type MonthKey } from '@/lib/dates'
 import type { HomeBlockId } from '@/lib/engine/schema'
-import { useAccounts, useDisplayName, useSettings } from '@/lib/queries'
+import { useAccounts, useDisplayName, useSettings, useToday } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import FirstSteps from './home/FirstSteps'
 import FreeBlock from './home/FreeBlock'
@@ -45,6 +46,7 @@ function renderBlock(id: HomeBlockId, month: MonthKey, simple: boolean): ReactNo
 
 export default function Dashboard() {
   const [month] = useSelectedMonth()
+  const today = useToday()
   const wide = useWide()
   const settings = useSettings().data
   const accounts = useAccounts().data
@@ -54,7 +56,7 @@ export default function Dashboard() {
   const closeNew = useCallback(() => setNewOpen(false), [setNewOpen])
   if (!settings || !accounts) return null
 
-  const current = month === currentMonthKey()
+  const current = month === monthKey(today)
   const simple = settings.mode === 'simples'
   const blocks = homeBlocks(settings, current)
   // No computador, o cartão principal ocupa a largura toda quando é o primeiro.
@@ -65,14 +67,22 @@ export default function Dashboard() {
   return (
     <div className={`page home ${simple ? 'home-simple' : ''}`}>
       <header>
-        <p className="home-date">{todayText(todayLocal())}</p>
+        <p className="home-date">{todayText(today)}</p>
         <h1>{current ? `Olá${name ? `, ${name}` : ''}` : monthLabel(month)}</h1>
-        {!current && <p className="home-date">{month < currentMonthKey() ? 'Você está vendo um mês que já passou.' : 'Você está vendo o que já está previsto.'}</p>}
+        {!current && <p className="home-date">{month < monthKey(today) ? 'Você está vendo um mês que já passou.' : 'Você está vendo o que já está previsto.'}</p>}
       </header>
       <BackupReminder />
 
       {accounts.length === 0 ? <FirstSteps /> : (
         <>
+          {blocks.length === 0 && (
+            <div className="empty">
+              <LayoutDashboard size={32} aria-hidden />
+              <p className="font-semibold">{current ? 'Os blocos do Início estão escondidos' : 'Nada para mostrar neste mês'}</p>
+              <p className="text-sm text-muted">{current ? 'Escolha o que você quer ver aqui.' : 'Os blocos que você escolheu falam só do mês atual.'}</p>
+              <Link href="/configuracoes#inicio" className="btn-ghost btn-link mt-2">Escolher os blocos</Link>
+            </div>
+          )}
           {hero && block(hero)}
           {wide && !simple ? (
             <div className="home-columns">

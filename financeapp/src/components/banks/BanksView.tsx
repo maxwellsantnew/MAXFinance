@@ -1,3 +1,4 @@
+import { useRouter } from 'next/router'
 import { useState } from 'react'
 import { ArchiveRestore, CreditCard, Landmark, PencilLine, PiggyBank, Plus, Receipt, Scale, TrendingUp, Wallet, type LucideIcon } from 'lucide-react'
 import RadioGroup from '@/components/settings/RadioGroup'
@@ -5,6 +6,7 @@ import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { errorMessage } from '@/lib/errors'
 import { ACCOUNT_TYPE_LABELS, INSTITUTIONS, type AccountType } from '@/lib/categories'
 import { formatDayMonth } from '@/lib/dates'
+import { isPaidOff } from '@/lib/invoice'
 import {
   useAccounts, useCards, useDeleteAccount, useDeleteCard, useMoney, useUpdateAccount, useUpdateCard, type CardWithInvoices,
 } from '@/lib/queries'
@@ -30,7 +32,12 @@ export default function BanksView() {
   const accounts = useAccounts()
   const cards = useCards()
   const toast = useUI((s) => s.toast)
-  const [tab, setTab] = useState<'accounts' | 'cards'>('accounts')
+  // A aba fica no endereço: "/bancos#cartoes" abre direto nas faturas (sino e avisos do Início).
+  const router = useRouter()
+  const tab = router.asPath.endsWith('#cartoes') ? 'cards' : 'accounts'
+  const setTab = (next: 'accounts' | 'cards') => {
+    void router.replace(`${router.asPath.split('#')[0]}${next === 'cards' ? '#cartoes' : ''}`, undefined, { shallow: true, scroll: false })
+  }
   const [accountForm, setAccountForm] = useState<{ open: boolean; editing?: Account | null }>({ open: false })
   const [cardForm, setCardForm] = useState<{ open: boolean; editing?: CardWithInvoices | null }>({ open: false })
   const [adjusting, setAdjusting] = useState<Account | null>(null)
@@ -120,7 +127,12 @@ export default function BanksView() {
         )}
         <div>
           <p className="text-xs text-muted">Fatura aberta agora</p>
-          <p className="big-number">{money(open?.total_cents ?? 0)}</p>
+          <p className="big-number">{money(open?.remaining_cents ?? 0)}</p>
+          {open && open.payments_cents > 0 && (
+            <p className={`text-xs ${isPaidOff(open) ? 'text-positive' : 'text-muted'}`}>
+              {isPaidOff(open) ? `Já paga: ${money(open.payments_cents)}. Compras novas voltam a somar aqui.` : `Já pagou ${money(open.payments_cents)} de ${money(open.total_cents)}.`}
+            </p>
+          )}
           {open && <p className="text-xs text-muted">Fecha em {formatDayMonth(open.closing_on)} e vence em {formatDayMonth(open.due_on)}</p>}
         </div>
         <div>

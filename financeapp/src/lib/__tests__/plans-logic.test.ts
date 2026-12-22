@@ -86,10 +86,10 @@ describe('Posso comprar?', () => {
     const { d, bank, card } = base()
     L.createIncome(d, { name: 'Salário', amount_cents: 50_000, day: 5, start_month: '2027-01' })
     const answer = (total_cents: number, installments = 1, card_id: string | null = null) =>
-      purchaseAnswer(P.canBuy(d, { total_cents, installments, card_id }, TODAY), 2_000, formatBRL, '2026-12')
-    expect(answer(10_000)).toEqual({ title: 'Cabe', tone: 'positive', reason: 'No momento mais apertado, neste mês, ainda sobram R$ 900,00.' })
-    expect(answer(99_000)).toMatchObject({ title: 'Cabe, mas fica apertado', reason: 'Neste mês sobram só R$ 10,00, menos que a folga de R$ 20,00 para imprevistos.' })
-    expect(answer(160_000, 1, card.id)).toMatchObject({ title: 'Hoje não cabe', reason: 'Em janeiro de 2027 faltariam R$ 100,00 para fechar as contas.' })
+      purchaseAnswer(P.canBuy(d, { total_cents, installments, card_id }, TODAY), 2_000, formatBRL, TODAY)
+    expect(answer(10_000)).toEqual({ title: 'Cabe', tone: 'positive', reason: 'No momento mais apertado, hoje, ainda sobram R$ 900,00.' })
+    expect(answer(99_000)).toMatchObject({ title: 'Cabe, mas fica apertado', reason: 'Hoje sobram só R$ 10,00, menos que a folga de R$ 20,00 para imprevistos.' })
+    expect(answer(160_000, 1, card.id)).toMatchObject({ title: 'Hoje não cabe', reason: 'Em 5 de janeiro faltariam R$ 600,00 para fechar as contas.' })
     expect(bank.id).toBeTruthy()
   })
 

@@ -33,7 +33,7 @@ describe('conferência do extrato', () => {
     const { d, card, onCard } = base()
     createInstallments(d, { card_id: card.id, description: 'Notebook', category: 'educação', total_cents: 100_000, installments: 10, occurred_on: '2026-11-27' })
     const [row] = buildReview(d, csv('10/12/2026;LOJA 1/10;100,00'), onCard, true)
-    expect(row).toMatchObject({ status: 'similar', signed_cents: -10_000 })
+    expect(row).toMatchObject({ status: 'installment', signed_cents: -10_000 })
   })
 
   it('sugere trocar o sinal só em fatura com quase tudo positivo', () => {
@@ -57,10 +57,10 @@ describe('conferência do extrato', () => {
     const review = buildReview(d, csv('05/12/2026;MERCADO LIVRE SP;-40,00', '06/12/2026;MERCADO BOM;-50,00'), account, false)
     expect(review.map((r) => r.category)).toEqual(['vestuário', 'alimentação'])
     const before = balancesAsOf(d, '2026-12-31').get(bank.id)
-    const ids = runImport(d, { rows: review, target: account, invert: false })
-    expect(ids).toHaveLength(2)
+    const result = runImport(d, { rows: review, target: account, invert: false })
+    expect(result.ids).toHaveLength(2)
     expect(balancesAsOf(d, '2026-12-31').get(bank.id)).toBe((before ?? 0) - 9_000)
-    undoImport(d, ids)
+    undoImport(d, result)
     expect(balancesAsOf(d, '2026-12-31').get(bank.id)).toBe(before)
   })
 })

@@ -5,11 +5,15 @@ import Modal from '@/components/ui/Modal'
 import { AppError, errorMessage } from '@/lib/errors'
 import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, INSTITUTIONS, type AccountType } from '@/lib/categories'
 import { formatDateBR, todayLocal } from '@/lib/dates'
-import { formatCentsForInput, parseBRL } from '@/lib/money'
+import { formatCentsForInput } from '@/lib/money'
 import { useAdjustBalance, useCreateAccount, useMoney, useUpdateAccount } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Account } from '@/lib/types'
 import { accountCreateSchema, balanceAdjustmentSchema } from '@/lib/validation'
+import { BalanceField, NegativeCheck } from './BalanceField'
+import { signedCents, type SignedAmount } from './balance'
+
+const EMPTY: SignedAmount = { text: '', negative: false }
 
 function issuesToFields(issues: Array<{ path: PropertyKey[]; message: string }>) {
   const out: Record<string, string> = {}
@@ -35,7 +39,7 @@ export function AccountForm({ open, onClose, editing, onArchive, onDelete }: Acc
   const [institution, setInstitution] = useState('outros')
   const [name, setName] = useState('')
   const [type, setType] = useState<AccountType>('corrente')
-  const [balance, setBalance] = useState('')
+  const [balance, setBalance] = useState(EMPTY)
   const [date, setDate] = useState(todayLocal())
   const [errors, setErrors] = useState<Record<string, string>>({})
 
@@ -45,7 +49,7 @@ export function AccountForm({ open, onClose, editing, onArchive, onDelete }: Acc
     setInstitution(editing?.institution ?? 'outros')
     setName(editing?.name ?? '')
     setType(editing?.type ?? 'corrente')
-    setBalance('')
+    setBalance(EMPTY)
     setDate(todayLocal())
   }, [open, editing])
 
@@ -63,7 +67,7 @@ export function AccountForm({ open, onClose, editing, onArchive, onDelete }: Acc
         await update.mutateAsync({ id: editing.id, input: { name: name.trim(), institution, type } })
         toast('Conta atualizada.')
       } else {
-        const cents = balance.trim() === '' ? 0 : parseBRL(balance)
+        const cents = signedCents(balance)
         const payload = { name: name.trim(), institution, type, opening_balance_cents: cents ?? Number.NaN, opening_date: date }
         const check = accountCreateSchema.safeParse(payload)
         if (!check.success || cents === null) {
@@ -123,15 +127,13 @@ export function AccountForm({ open, onClose, editing, onArchive, onDelete }: Acc
       </Field>
       {!editing && (
         <div className="pair-grid">
-          <Field label="Quanto tem hoje" htmlFor={id('balance')} error={errors.opening_balance_cents} hint="Pode ser negativo">
-            <input id={id('balance')} className="fin-input" inputMode="decimal" placeholder="0,00" value={balance}
-              onChange={(e) => setBalance(e.target.value.replace(/[^0-9,.-]/g, ''))} aria-invalid={!!errors.opening_balance_cents || undefined} />
-          </Field>
+          <BalanceField id={id('balance')} label="Quanto tem hoje" value={balance} onChange={setBalance} error={errors.opening_balance_cents} />
           <Field label="Saldo do dia" htmlFor={id('date')} error={errors.opening_date}>
             <input id={id('date')} type="date" className="fin-input" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
         </div>
       )}
+      {!editing && <NegativeCheck value={balance} onChange={setBalance} />}
       {!editing && (
         <p className="field-hint">
           Use o saldo do começo do dia escolhido. Daí em diante, o app calcula o saldo pelos seus lançamentos.
@@ -147,13 +149,13 @@ export function AdjustBalanceDialog({ account, onClose }: { account: Account | n
   const toast = useUI((s) => s.toast)
   const adjust = useAdjustBalance()
   const money = useMoney()
-  const [value, setValue] = useState('')
+  const [value, setValue] = useState(EMPTY)
   const [date, setDate] = useState(todayLocal())
   const [error, setError] = useState<string | null>(null)
 
   useEffect(() => {
     if (account) {
-      setValue(formatCentsForInput(account.balance_cents))
+      setValue({ text: formatCentsForInput(Math.abs(account.balance_cents)), negative: account.balance_cents < 0 })
       setDate(todayLocal())
       setError(null)
     }
@@ -162,7 +164,7 @@ export function AdjustBalanceDialog({ account, onClose }: { account: Account | n
   if (!account) return null
 
   const submit = async () => {
-    const cents = parseBRL(value)
+    const cents = value.text.trim() === '' ? null : signedCents(value)
     const check = balanceAdjustmentSchema.safeParse({ target_balance_cents: cents ?? Number.NaN, occurred_on: date })
     if (!check.success || cents === null) {
       setError('Informe um saldo válido, por exemplo 1.234,56')
@@ -189,13 +191,12 @@ export function AdjustBalanceDialog({ account, onClose }: { account: Account | n
         diferença entra na lista como “Ajuste de saldo” e não conta como gasto.
       </p>
       <div className="pair-grid">
-        <Field label="Saldo correto" htmlFor={`${ids}-v`} error={error ?? undefined}>
-          <input id={`${ids}-v`} className="fin-input" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value.replace(/[^0-9,.-]/g, ''))} />
-        </Field>
+        <BalanceField id={`${ids}-v`} label="Saldo correto" value={value} onChange={setValue} error={error ?? undefined} />
         <Field label="No fim do dia" htmlFor={`${ids}-d`} hint={formatDateBR(date)}>
           <input id={`${ids}-d`} type="date" className="fin-input" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
       </div>
+      <NegativeCheck value={value} onChange={setValue} />
     </Modal>
   )
 }

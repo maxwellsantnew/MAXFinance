@@ -2,7 +2,7 @@ import Link from 'next/link'
 import { useCallback, useEffect, useId, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, FileDown, Inbox, Plus, Search } from 'lucide-react'
 import { useSelectedMonth } from '@/hooks/useSelectedMonth'
-import { ALL_CATEGORIES } from '@/lib/categories'
+import { ALL_CATEGORIES, SYSTEM_CATEGORIES } from '@/lib/categories'
 import { addDays, formatLongDate, monthLabel, todayLocal, type ISODate } from '@/lib/dates'
 import { useAccounts, useCards, useMoney, useMonth, useTransactions } from '@/lib/queries'
 import { useUI } from '@/lib/store'
@@ -16,6 +16,9 @@ type TypeFilter = 'all' | 'expense' | 'income' | 'transfer'
 const TYPE_FILTERS: Array<[TypeFilter, string]> = [
   ['all', 'Tudo'], ['expense', 'Gastos'], ['income', 'Entradas'], ['transfer', 'Transferências'],
 ]
+
+/** Ajuste, fatura e transferência são do app: para achar, há o filtro de tipo e a busca. */
+const CATEGORIES = ALL_CATEGORIES.filter((c) => !(SYSTEM_CATEGORIES as readonly string[]).includes(c))
 
 function useDebounced<T>(value: T, ms = 300) {
   const [v, setV] = useState(value)
@@ -88,13 +91,13 @@ export default function TransactionsView() {
 
       <dl className="glass rounded-2xl grid grid-cols-2 stat-pair">
         <div>
-          <dt>Entrou</dt>
+          <dt>Entradas</dt>
           <dd className="text-positive">{summary ? money(summary.income_cents) : '…'}</dd>
         </div>
         <div>
-          <dt>Saiu</dt>
+          <dt>Gastos</dt>
           <dd>{summary ? money(summary.expense_cents + summary.card_spending_cents) : '…'}</dd>
-          {summary && summary.card_spending_cents > 0 && <dd className="stat-note">{money(summary.card_spending_cents)} no cartão</dd>}
+          {summary && summary.card_spending_cents > 0 && <dd className="stat-note">com {money(summary.card_spending_cents)} no cartão</dd>}
         </div>
       </dl>
 
@@ -111,7 +114,7 @@ export default function TransactionsView() {
           </select>
           <select className="fin-select compact" aria-label="Filtrar por categoria" value={category} onChange={(e) => setCategory(e.target.value)}>
             <option value="">Categorias</option>
-            {ALL_CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
+            {CATEGORIES.map((c) => <option key={c} value={c}>{c}</option>)}
           </select>
         </div>
       </div>

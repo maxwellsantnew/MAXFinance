@@ -8,7 +8,7 @@ import { DEBT_KINDS, type DebtKind } from '@/lib/engine/schema'
 import { formatCentsForInput } from '@/lib/money'
 import { useAccounts, useCreateDebt, useUpdateDebt, type DebtView } from '@/lib/queries'
 import { debtCreateSchema, debtUpdateSchema } from '@/lib/validation'
-import { parseRate, plural, rateText } from './logic'
+import { isRoundedRate, parseRate, plural, rateText } from './logic'
 import { MoneyField, MonthField, Note, toCents, useForm, useMoneyText } from './parts'
 
 export const DEBT_KIND_LABELS: Record<DebtKind, string> = {
@@ -93,7 +93,7 @@ export default function DebtForm({ open, editing, onClose }: Props) {
         hint="O valor para quitar hoje. Costuma aparecer no app do banco como saldo devedor." />
       <div className="form-pair">
         <MoneyField id={id('payment')} label="Parcela por mês" value={payment} onChange={setPayment} error={errors.payment_cents} />
-        <Field label="Juros ao mês" htmlFor={id('rate')} error={errors.monthly_rate_bp} hint="Sem juros? Deixe em branco.">
+        <Field label="Juros ao mês" htmlFor={id('rate')} error={errors.monthly_rate_bp} hint={bp !== null && isRoundedRate(rate) ? `Vai contar como ${rateText(bp)}%.` : 'Sem juros? Deixe em branco.'}>
           <div className="money-input money-input-after">
             <input id={id('rate')} className="fin-input" inputMode="decimal" autoComplete="off" placeholder="0" value={rate}
               onChange={(e) => setRate(e.target.value.replace(/[^0-9,.]/g, ''))} aria-invalid={!!errors.monthly_rate_bp || undefined} aria-describedby={errors.monthly_rate_bp ? `${id('rate')}-error` : undefined} />

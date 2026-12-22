@@ -2,6 +2,7 @@ import { useMonthHref } from '@/hooks/useSelectedMonth'
 import { CATEGORY_ICONS, institutionIcon, type Category } from '@/lib/categories'
 import { currentMonthKey, formatDayMonth, monthLabel, type MonthKey } from '@/lib/dates'
 import { useAccounts, useAnalytics, useCards, useMonth, type CardWithInvoices } from '@/lib/queries'
+import { isPaidOff } from '@/lib/invoice'
 import { capitalize, friendlyDate, plural } from '@/components/plans/logic'
 import { BigMoney, Meter, useMoneyText } from '@/components/plans/parts'
 import HomeCard from './HomeCard'
@@ -37,8 +38,8 @@ export function SummaryBlock({ month }: { month: MonthKey }) {
           <BigMoney cents={Math.abs(result)} />
           <p className="card-lead">{result >= 0 ? 'entraram a mais do que saíram das contas' : 'saíram a mais do que entraram nas contas'}</p>
           <ul className="flow">
-            <FlowBar label="Entrou" cents={summary.income_cents} max={max} color="var(--border-light)" />
-            <FlowBar label="Saiu" cents={outflow} max={max} color="var(--accent)" />
+            <FlowBar label="Entrou nas contas" cents={summary.income_cents} max={max} color="var(--border-light)" />
+            <FlowBar label="Saiu das contas" cents={outflow} max={max} color="var(--accent)" />
           </ul>
           <ul className="card-notes">
             {summary.card_payments_cents > 0 && <li>{money(summary.card_payments_cents)} do que saiu foi pagamento de fatura.</li>}
@@ -94,8 +95,13 @@ function CardRow({ card }: { card: CardWithInvoices }) {
   const unpaid = card.invoices.filter((i) => i.remaining_cents > 0 && (i.status === 'vencida' || i.status === 'fechada')).reverse()
   return (
     <li className="credit-card">
-      <p className="credit-card-top"><span className="row-name">{card.name}</span><strong>{money(open?.total_cents ?? 0)}</strong></p>
-      {open && <p className="card-lead">Fatura aberta até {formatDayMonth(open.closing_on)}, vence {formatDayMonth(open.due_on)}</p>}
+      <p className="credit-card-top"><span className="row-name">{card.name}</span><strong>{money(open?.remaining_cents ?? 0)}</strong></p>
+      {open && (
+        <p className="card-lead">
+          Fatura aberta{isPaidOff(open) ? ', já paga. Fecha' : ' até'} {formatDayMonth(open.closing_on)}, vence {formatDayMonth(open.due_on)}
+          {!isPaidOff(open) && open.payments_cents > 0 && `. Já pagou ${money(open.payments_cents)}`}
+        </p>
+      )}
       {unpaid.map((i) => (
         <p key={i.invoice_month} className={`credit-card-due ${i.status === 'vencida' ? 'text-negative' : 'text-warning'}`}>
           {i.status === 'vencida' ? 'Venceu' : 'Vence'} {friendlyDate(i.due_on)}: falta pagar {money(i.remaining_cents)}
@@ -111,7 +117,7 @@ export function CardsBlock() {
   const cards = (useCards().data ?? []).filter((c) => !c.archived)
   if (cards.length === 0) return null
   return (
-    <HomeCard id="cartoes" title={cards.length === 1 ? 'Cartão de crédito' : 'Cartões de crédito'} href="/bancos" linkLabel="Ver faturas">
+    <HomeCard id="cartoes" title={cards.length === 1 ? 'Cartão de crédito' : 'Cartões de crédito'} href="/bancos#cartoes" linkLabel="Ver faturas">
       <ul className="space-y-5">{cards.slice(0, 3).map((card) => <CardRow key={card.id} card={card} />)}</ul>
       {cards.length > 3 && <p className="card-lead">e mais {plural(cards.length - 3, 'cartão', 'cartões')}</p>}
     </HomeCard>

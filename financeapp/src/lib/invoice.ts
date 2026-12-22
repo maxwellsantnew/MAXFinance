@@ -64,6 +64,12 @@ export interface InvoiceSummary extends InvoiceTotals {
   status: InvoiceStatus
 }
 
+/** Quanto falta pagar. Nunca é negativo: estorno maior que a fatura não vira dívida. */
+export const remainingOf = (t: InvoiceTotals): number => Math.max(0, t.charges_cents - t.credits_cents - t.payments_cents)
+
+/** Tinha o que pagar e já foi tudo pago, mesmo que a fatura ainda esteja aberta para compras novas. */
+export const isPaidOff = (i: Pick<InvoiceSummary, 'payments_cents' | 'remaining_cents'>): boolean => i.payments_cents > 0 && i.remaining_cents === 0
+
 export function summarizeInvoice(
   invoiceMonth: MonthKey,
   card: CardCycle,
@@ -71,8 +77,7 @@ export function summarizeInvoice(
   today: ISODate,
 ): InvoiceSummary {
   const { closingOn, dueOn } = invoiceDates(invoiceMonth, card)
-  const total = totals.charges_cents - totals.credits_cents
-  const remaining = Math.max(0, total - totals.payments_cents)
+  const remaining = remainingOf(totals)
   let status: InvoiceStatus
   if (today <= closingOn) status = 'aberta'
   else if (remaining === 0) status = 'paga'
@@ -83,7 +88,7 @@ export function summarizeInvoice(
     closing_on: closingOn,
     due_on: dueOn,
     ...totals,
-    total_cents: total,
+    total_cents: totals.charges_cents - totals.credits_cents,
     remaining_cents: remaining,
     status,
   }

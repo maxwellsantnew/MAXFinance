@@ -3,6 +3,7 @@ import { CircleCheck, CreditCard, HandCoins, Info, ReceiptText, TriangleAlert, t
 import { useMonthHref } from '@/hooks/useSelectedMonth'
 import { CATEGORY_ICONS } from '@/lib/categories'
 import { currentMonthKey, monthLabel, type MonthKey } from '@/lib/dates'
+import type { Due } from '@/lib/engine/planning'
 import type { Insight } from '@/lib/engine/summary'
 import {
   useFreedomLine, useGoals, useLimits, useMonth, useMonthInsights, useUpcomingDues,
@@ -11,14 +12,11 @@ import FreedomRing from '@/components/plans/FreedomRing'
 import { capitalize, freeMonth, friendlyDate, limitStatus, milestones, plural } from '@/components/plans/logic'
 import { BigMoney, Meter, useMoneyText } from '@/components/plans/parts'
 import HomeCard from './HomeCard'
+import { dueHref } from './logic'
 
 interface DueItem { id: string; label: string; due_on: string; amount_cents: number; icon: LucideIcon; href: string }
 
-const DUE_KINDS: Record<string, { icon: LucideIcon; href: string }> = {
-  bill: { icon: ReceiptText, href: '/contas' },
-  invoice: { icon: CreditCard, href: '/bancos' },
-  debt: { icon: HandCoins, href: '/planos#dividas' },
-}
+const DUE_ICONS: Partial<Record<Due['kind'], LucideIcon>> = { invoice: CreditCard, debt: HandCoins }
 
 /** O que vence nos próximos 30 dias ou, em outro mês, as contas daquele mês. */
 export function DuesBlock({ month, simple }: { month: MonthKey; simple: boolean }) {
@@ -30,7 +28,7 @@ export function DuesBlock({ month, simple }: { month: MonthKey; simple: boolean 
   const today = overview.data?.today ?? ''
 
   const items: DueItem[] = current
-    ? upcoming.map((d) => ({ ...d, due_on: d.due_on ?? today, ...(DUE_KINDS[d.kind] ?? DUE_KINDS.bill) }))
+    ? upcoming.map((d) => ({ ...d, due_on: d.due_on ?? today, icon: DUE_ICONS[d.kind] ?? ReceiptText, href: dueHref(d.kind) }))
     : (overview.data?.bills ?? []).filter((b) => b.status === 'pending')
       .map((b) => ({ id: b.id, label: b.bill.name, due_on: b.due_on, amount_cents: b.amount_cents, icon: ReceiptText, href: href('/contas') }))
   if (items.length === 0) {

@@ -6,7 +6,7 @@
     "dev": "next dev",
     "build": "next build && node scripts/build-offline.mjs",
     "lint": "eslint --max-warnings=0 --ext .js,.jsx,.ts,.tsx src",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "next typegen && tsc --noEmit",
     "audit:prod": "npm audit --omit=dev",
     "clean": "rm -rf .next out",
     "test": "vitest run",

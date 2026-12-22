@@ -29,7 +29,7 @@ export default function DebtPaymentDialog({ payment, money, onClose, onDelete }:
       <p className="text-sm text-soft">{money(payment.amount_cents)} em {formatDateBR(payment.occurred_on)}</p>
       <p className="text-sm text-soft">
         Para corrigir o valor ou a data, exclua este pagamento e registre de novo em{' '}
-        <Link href="/planos" className="underline font-semibold text-accent">Planos</Link>. Assim a conta dos juros continua certa.
+        <Link href="/planos" className="text-link">Planos</Link>. Assim a conta dos juros continua certa.
       </p>
     </Modal>
   )

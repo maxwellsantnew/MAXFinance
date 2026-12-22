@@ -1,7 +1,6 @@
 /** Regras de texto e de tela dos Planos. Tudo puro, para poder testar. */
-import { currentMonthKey, formatLongDate, monthLabel, todayLocal, type ISODate, type MonthKey } from '@/lib/dates'
+import { currentMonthKey, dayOfMonth, formatLongDate, monthDiff, monthKey, monthLabel, todayLocal, type ISODate, type MonthKey } from '@/lib/dates'
 import { invoiceMonthFor } from '@/lib/invoice'
-import { parseBRL } from '@/lib/money'
 import type { FreedomLine, FreeUntilPayday, GoalView, InstallmentGroup, LimitUsage, PurchaseResult } from '@/lib/queries'
 import type { CreditCard } from '@/lib/types'
 
@@ -36,6 +35,13 @@ export function inMonth(month: MonthKey, current: MonthKey = currentMonthKey()):
   return month === current ? 'neste mês' : `em ${monthLabel(month, 'long')}`
 }
 
+/** "hoje", "em 5 de janeiro" ou, quando está longe, "em 5 de janeiro de 2028". */
+export function onDay(date: ISODate, today: ISODate): string {
+  if (date === today) return 'hoje'
+  const month = monthLabel(monthKey(date), 'long')
+  return `em ${dayOfMonth(date)} de ${monthDiff(monthKey(today), monthKey(date)) < 11 ? month.split(' ')[0] : month}`
+}
+
 /** Rótulo curto de eixo, sem "R$" para caber em uma linha: 3000000 -> "30 mil". */
 export function axisText(cents: number): string {
   const reais = Math.round(cents / 100)
@@ -46,11 +52,16 @@ export function axisText(cents: number): string {
 }
 
 // Juros ------------------------------------------------------------------------------------
-/** "2,9" ou "2,9%" -> 290 (centésimos de por cento). Em branco = sem juros. */
+/** "2,9" ou "2,9%" -> 290 (centésimos de por cento). Contratos trazem mais casas: "1,995" vira 2%. Em branco = sem juros. */
 export function parseRate(text: string): number | null {
   const clean = text.replace('%', '').trim()
-  return clean === '' ? 0 : parseBRL(clean)
+  if (clean === '') return 0
+  // Aqui o ponto nunca separa milhar.
+  return /^(\d{1,3}([.,]\d{0,4})?|[.,]\d{1,4})$/.test(clean) ? Math.round(Number(`0${clean.replace(',', '.')}`) * 100) : null
 }
+
+/** Tem mais casas do que o app guarda? */
+export const isRoundedRate = (text: string): boolean => /[.,]\d{3}/.test(text) && parseRate(text) !== null
 
 /** 290 -> "2,9" */
 export function rateText(bp: number): string {
@@ -64,8 +75,8 @@ export interface Answer {
   reason: string
 }
 
-export function purchaseAnswer(result: PurchaseResult, marginCents: number, money: Money, current: MonthKey = currentMonthKey()): Answer {
-  const when = inMonth(result.tightest_month, current)
+export function purchaseAnswer(result: PurchaseResult, marginCents: number, money: Money, today: ISODate = todayLocal()): Answer {
+  const when = onDay(result.tightest_on, today)
   if (result.verdict === 'cabe') {
     return { title: 'Cabe', tone: 'positive', reason: `No momento mais apertado, ${when}, ainda sobram ${money(result.tightest_balance_cents)}.` }
   }

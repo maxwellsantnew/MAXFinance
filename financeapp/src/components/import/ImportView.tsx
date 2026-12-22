@@ -1,7 +1,7 @@
 import Link from 'next/link'
 import { useCallback, useState } from 'react'
 import { ChevronLeft } from 'lucide-react'
-import type { StatementRow } from '@/lib/engine/importers'
+import type { StatementFile } from '@/lib/engine/importers'
 import type { Source } from '@/components/ui/SourceSelect'
 import FileStep from './FileStep'
 import ImportDone, { type ImportSummary } from './ImportDone'
@@ -9,7 +9,9 @@ import ReviewStep from './ReviewStep'
 
 export interface Statement {
   name: string
-  rows: StatementRow[]
+  /** O texto fica só na memória, para ler de novo se a pessoa disser como são os valores. */
+  text: string
+  content: StatementFile
   target: Source
 }
 

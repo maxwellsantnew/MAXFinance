@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
+import { useKeyboardSpace } from './keyboard'
 
 interface ModalProps {
   open: boolean
@@ -31,6 +32,7 @@ export default function Modal({ open, onClose, title, children, footer }: ModalP
   const panelRef = useRef<HTMLDivElement>(null)
   const onCloseRef = useRef(onClose)
   useEffect(() => { onCloseRef.current = onClose })
+  useKeyboardSpace(open, panelRef)
 
   useEffect(() => {
     if (!open) return

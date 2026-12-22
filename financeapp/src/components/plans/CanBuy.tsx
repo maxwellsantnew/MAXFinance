@@ -2,6 +2,8 @@ import Link from 'next/link'
 import { useCallback, useId, useState } from 'react'
 import { CalendarClock, CircleCheck, CircleX, CreditCard, Layers, Minus, Plus, TriangleAlert, Wallet } from 'lucide-react'
 import IncomeButton from '@/components/home/IncomeButton'
+import UnconfirmedIncomes from '@/components/home/UnconfirmedIncomes'
+import { aboutEach } from '@/components/transactions/installments'
 import Field from '@/components/ui/Field'
 import SourceSelect, { type Source } from '@/components/ui/SourceSelect'
 import { monthLabel } from '@/lib/dates'
@@ -52,7 +54,7 @@ function Hints({ result, test, onInstallments }: { result: PurchaseResult; test:
       {more && (
         <li>
           <Layers size={18} className="text-accent" aria-hidden />
-          <span>Em <strong>{more} vezes de {money(Math.ceil(test.total_cents / more))}</strong> cabe com folga, se a loja não cobrar juros.
+          <span>Em <strong>{more} vezes de {aboutEach(test.total_cents, more, money)}</strong> cabe com folga, se a loja não cobrar juros.
             <button type="button" className="text-link" onClick={() => onInstallments(more)}>Testar em {more} vezes</button></span>
         </li>
       )}
@@ -78,7 +80,7 @@ function Result({ test, result, onInstallments, onRegister }: {
         <p className="verdict-title" id="resposta"><Icon size={30} aria-hidden />{answer.title}</p>
         <p>{answer.reason}</p>
         {test.installments > 1 && (
-          <p className="verdict-detail">{test.installments} parcelas de {money(result.installment_cents)}, de {monthLabel(result.first_month, 'long')} a {monthLabel(result.last_month, 'long')}.</p>
+          <p className="verdict-detail">{test.installments} parcelas de {aboutEach(test.total_cents, test.installments, money)}, de {monthLabel(result.first_month, 'long')} a {monthLabel(result.last_month, 'long')}.</p>
         )}
       </section>
       {!result.has_income && (
@@ -90,6 +92,7 @@ function Result({ test, result, onInstallments, onRegister }: {
       )}
       {result.has_income && (
         <>
+          {result.verdict !== 'cabe' && <UnconfirmedIncomes free={free} />}
           <Hints result={result} test={test} onInstallments={onInstallments} />
           <button type="button" className={result.verdict === 'nao_cabe' ? 'btn-ghost w-full' : 'btn-primary w-full'} onClick={onRegister}>Registrar esta compra</button>
           <BalanceChart months={result.months} />

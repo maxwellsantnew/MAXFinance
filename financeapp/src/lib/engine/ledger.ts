@@ -11,11 +11,11 @@ import {
   addMonths, currentMonthKey, dateInMonth, dayOfMonth, monthEnd, monthKey, monthLabel, monthStart, todayLocal,
   type ISODate, type MonthKey,
 } from '../dates'
-import { availableLimit, buildInvoiceList, invoiceMonthFor, type InvoiceTotals } from '../invoice'
+import { availableLimit, buildInvoiceList, invoiceMonthFor, remainingOf, type InvoiceTotals } from '../invoice'
 import { billOccurrencesForMonth, incomeOccurrencesForMonth } from '../recurrence'
 import type { Account, BillOccurrence, CreditCard, IncomeOccurrence, Transaction, TransactionPage } from '../types'
 import * as v from '../validation'
-import type { AccountRow, CardRow, TransactionRow, VaultData } from './schema'
+import type { AccountRow, BillOccurrenceRow, CardRow, IncomeOccurrenceRow, TransactionRow, VaultData } from './schema'
 import { newId } from './schema'
 
 export const PAGE_SIZE = 30
@@ -169,10 +169,24 @@ export function deleteCard(data: VaultData, id: string) {
   removeWhere(data.credit_cards, (c) => c.id === id)
 }
 
+/** Pagar mais do que falta sumiria com o dinheiro: a sobra não vai para outra fatura. `except` é o pagamento sendo editado. */
+function checkInvoicePayment(data: VaultData, cardId: string, month: MonthKey, amount: number, except?: TransactionRow) {
+  const totals = invoiceTotals(data).get(cardId)?.get(month)
+  const same = except?.type === 'transfer' && except.card_id === cardId && except.invoice_month === month
+  const remaining = (totals ? remainingOf(totals) : 0) + (same ? except.amount_cents : 0)
+  if (amount <= remaining) return
+  throw remaining === 0
+    ? new AppError('conflict', totals ? 'Esta fatura já está paga.' : 'Esta fatura não tem nada para pagar.')
+    : new AppError('validation', 'O valor é maior do que falta pagar nesta fatura. Se faltou registrar uma compra, registre antes.', {
+        amount_cents: 'Maior do que falta pagar nesta fatura',
+      })
+}
+
 export function payInvoice(data: VaultData, cardId: string, input: unknown): TransactionRow {
   find(data.credit_cards, cardId, 'Cartão não encontrado.')
   const value = parse(v.invoicePaymentSchema, input)
   find(data.accounts, value.account_id, 'Conta não encontrada.')
+  checkInvoicePayment(data, cardId, value.invoice_month, value.amount_cents)
   return pushTransaction(data, {
     type: 'transfer', amount_cents: value.amount_cents, category: 'fatura', occurred_on: value.paid_on,
     description: `Pagamento da fatura de ${monthLabel(value.invoice_month, 'long')}`,
@@ -220,6 +234,7 @@ function transactionFields(data: VaultData, raw: unknown, current?: TransactionR
     const payment_method = base.payment_method ?? 'transferencia'
     if (input.card_id) {
       find(data.credit_cards, input.card_id, 'Cartão não encontrado.')
+      if (input.invoice_month) checkInvoicePayment(data, input.card_id, input.invoice_month, input.amount_cents, current)
       return {
         ...base, payment_method, invoice_month: input.invoice_month ?? null, category: 'fatura',
         description: input.description || 'Pagamento de fatura',
@@ -268,18 +283,24 @@ export function updateTransaction(data: VaultData, id: string, input: unknown): 
   return row
 }
 
+/** Volta para "pendente" com o valor do cadastro: o valor trocado no pagamento valia só para aquele pagamento. */
+function reopenBill(data: VaultData, o: BillOccurrenceRow) {
+  const amount_cents = data.recurring_bills.find((b) => b.id === o.recurring_bill_id)?.amount_cents ?? o.amount_cents
+  Object.assign(o, { status: 'pending', paid_transaction_id: null, amount_cents })
+}
+function reopenIncome(data: VaultData, o: IncomeOccurrenceRow) {
+  const amount_cents = data.recurring_incomes.find((i) => i.id === o.recurring_income_id)?.amount_cents ?? o.amount_cents
+  Object.assign(o, { status: 'pending', received_transaction_id: null, amount_cents })
+}
+
 /** Apaga um lançamento e devolve o que estava ligado a ele para "pendente". */
 export function deleteTransaction(data: VaultData, id: string) {
   const row = find(data.transactions, id, 'Lançamento não encontrado.')
   for (const o of data.bill_occurrences) {
-    if (o.paid_transaction_id === id || (o.id === row.bill_occurrence_id && o.status === 'paid')) {
-      Object.assign(o, { status: 'pending', paid_transaction_id: null })
-    }
+    if (o.paid_transaction_id === id || (o.id === row.bill_occurrence_id && o.status === 'paid')) reopenBill(data, o)
   }
   for (const o of data.income_occurrences) {
-    if (o.received_transaction_id === id || (o.id === row.income_occurrence_id && o.status === 'received')) {
-      Object.assign(o, { status: 'pending', received_transaction_id: null })
-    }
+    if (o.received_transaction_id === id || (o.id === row.income_occurrence_id && o.status === 'received')) reopenIncome(data, o)
   }
   const debt = data.debts.find((d) => d.id === row.debt_id)
   // Desfaz exatamente o que o pagamento fez: devolve a parte que abateu a dívida.
@@ -374,13 +395,39 @@ export function missingOccurrences(data: VaultData, month: MonthKey) {
   }
 }
 
-/** Virada de mês. Pode rodar várias vezes: nunca duplica. */
-export function ensureMonth(data: VaultData, month: MonthKey): boolean {
-  const missing = missingOccurrences(data, month)
+type Missing = ReturnType<typeof missingOccurrences>
+
+function addOccurrences(data: VaultData, missing: Missing): boolean {
   for (const o of missing.bills) data.bill_occurrences.push({ ...o, id: newId(), status: 'pending', paid_transaction_id: null })
   for (const o of missing.incomes) data.income_occurrences.push({ ...o, id: newId(), status: 'pending', received_transaction_id: null })
   return missing.bills.length + missing.incomes.length > 0
 }
+
+/** Virada de mês. Pode rodar várias vezes: nunca duplica. */
+export const ensureMonth = (data: VaultData, month: MonthKey): boolean => addOccurrences(data, missingOccurrences(data, month))
+
+/** Depois de tanto tempo sem abrir o app, contas mais antigas que isso só atrapalham. */
+export const CATCH_UP_MONTHS = 24
+
+/**
+ * O que falta gerar até o mês atual, para os meses em que o app não foi aberto.
+ * Cada conta segue do último mês que ela já tem (ou do começo dela). Um mês futuro
+ * que a pessoa só olhou não conta como último.
+ */
+export function missingUntil(data: VaultData, current: MonthKey): Missing {
+  const last = new Map<string, MonthKey>()
+  const see = (id: string, month: MonthKey) => { if (month <= current && month > (last.get(id) ?? '')) last.set(id, month) }
+  for (const o of data.bill_occurrences) see(o.recurring_bill_id, o.month)
+  for (const o of data.income_occurrences) see(o.recurring_income_id, o.month)
+  const months = Array.from({ length: CATCH_UP_MONTHS }, (_, i) => missingOccurrences(data, addMonths(current, i + 1 - CATCH_UP_MONTHS)))
+  return {
+    bills: months.flatMap((m) => m.bills).filter((o) => o.month > (last.get(o.recurring_bill_id) ?? '')),
+    incomes: months.flatMap((m) => m.incomes).filter((o) => o.month > (last.get(o.recurring_income_id) ?? '')),
+  }
+}
+
+/** Gera todos os meses até o atual de uma vez. Pode rodar várias vezes: nunca duplica. */
+export const ensureUntil = (data: VaultData, current: MonthKey): boolean => addOccurrences(data, missingUntil(data, current))
 
 const sortRecurring = <T extends { active: boolean; name: string }>(rows: T[], day: (r: T) => number) =>
   [...rows].sort((a, b) => Number(b.active) - Number(a.active) || day(a) - day(b) || a.name.localeCompare(b.name))
@@ -406,6 +453,20 @@ export function createIncome(data: VaultData, input: unknown) {
   }
   data.recurring_incomes.push(row)
   return row
+}
+
+/** O dia já chegou neste mês? Então é preciso perguntar se o deste mês já foi pago ou já caiu. */
+export const dayHasCome = (day: number, today: ISODate): boolean =>
+  Number.isInteger(day) && day >= 1 && day <= 31 && dateInMonth(monthKey(today), day) <= today
+
+/**
+ * Primeiro mês de uma conta ou renda fixa nova. O que aconteceu antes de hoje já está
+ * no saldo, então nunca começa no passado; e, se o deste mês já foi resolvido, começa no próximo.
+ */
+export function firstMonthOf(viewed: MonthKey, day: number, alreadyDone: boolean, today: ISODate): MonthKey {
+  const current = monthKey(today)
+  if (viewed > current) return viewed
+  return alreadyDone && dayHasCome(day, today) ? addMonths(current, 1) : current
 }
 
 /** O que já foi pago guarda o valor da época; só o que está pendente muda. */
@@ -444,6 +505,30 @@ export function updateIncome(data: VaultData, id: string, input: unknown, from: 
   return row
 }
 
+/** A partir de que mês some uma conta ou renda encerrada em `month`: o que já foi pago ou recebido nele fica. */
+export function endsFrom(data: VaultData, id: string, month: MonthKey): MonthKey {
+  const settled = data.bill_occurrences.some((o) => o.recurring_bill_id === id && o.month === month && o.status === 'paid') ||
+    data.income_occurrences.some((o) => o.recurring_income_id === id && o.month === month && o.status === 'received')
+  return settled ? addMonths(month, 1) : month
+}
+
+/** Encerra uma conta ou renda fixa. Devolve o primeiro mês em que ela não aparece mais. */
+export function endRecurring(data: VaultData, id: string, month: MonthKey): MonthKey {
+  const row = [...data.recurring_bills, ...data.recurring_incomes].find((r) => r.id === id)
+  if (!row) throw new AppError('not_found', 'Conta fixa não encontrada.')
+  const from = endsFrom(data, id, month)
+  row.end_month = addMonths(from, -1)
+  removeWhere(data.bill_occurrences, (o) => o.recurring_bill_id === id && o.month >= from && o.status !== 'paid')
+  removeWhere(data.income_occurrences, (o) => o.recurring_income_id === id && o.month >= from && o.status !== 'received')
+  // Encerrada antes de valer: sem nenhum mês, o cadastro ficaria escondido para sempre.
+  const used = data.bill_occurrences.some((o) => o.recurring_bill_id === id) || data.income_occurrences.some((o) => o.recurring_income_id === id)
+  if (!used && row.end_month < row.start_month) {
+    removeWhere(data.recurring_bills, (b) => b.id === id)
+    removeWhere(data.recurring_incomes, (i) => i.id === id)
+  }
+  return from
+}
+
 /** Apaga o cadastro e as ocorrências; os lançamentos já feitos continuam no histórico. */
 export function deleteBill(data: VaultData, id: string) {
   find(data.recurring_bills, id, 'Conta fixa não encontrada.')
@@ -474,7 +559,7 @@ export function billAction(data: VaultData, id: string, action: BillAction, body
     if (occurrence.paid_transaction_id && data.transactions.some((t) => t.id === occurrence.paid_transaction_id)) {
       deleteTransaction(data, occurrence.paid_transaction_id)
     }
-    Object.assign(occurrence, { status: 'pending', paid_transaction_id: null })
+    reopenBill(data, occurrence)
     return
   }
   if (occurrence.status === 'paid') throw new AppError('conflict', 'Esta conta já está paga.')
@@ -504,7 +589,7 @@ export function incomeAction(data: VaultData, id: string, action: IncomeAction, 
     if (occurrence.received_transaction_id && data.transactions.some((t) => t.id === occurrence.received_transaction_id)) {
       deleteTransaction(data, occurrence.received_transaction_id)
     }
-    Object.assign(occurrence, { status: 'pending', received_transaction_id: null })
+    reopenIncome(data, occurrence)
     return
   }
   if (occurrence.status === 'received') throw new AppError('conflict', 'Esta renda já foi recebida.')

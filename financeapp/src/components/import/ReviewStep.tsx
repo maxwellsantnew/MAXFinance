@@ -5,19 +5,24 @@ import Switch from '@/components/settings/Switch'
 import Field from '@/components/ui/Field'
 import SourceSelect, { type Source } from '@/components/ui/SourceSelect'
 import { EXPENSE_CATEGORIES, INCOME_CATEGORIES, type Category } from '@/lib/categories'
-import { formatDateBR } from '@/lib/dates'
+import { readStatement, type Decimal } from '@/lib/engine/importers'
 import { errorMessage } from '@/lib/errors'
 import { useAccounts, useCards, useChange, useMoney } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import { useVaultState } from '@/lib/vault/client'
+import DecimalQuestion from './DecimalQuestion'
 import type { ImportSummary } from './ImportDone'
 import ImportRow from './ImportRow'
 import type { Statement } from './ImportView'
-import { buildReview, runImport, shouldInvert, type ReviewRow } from './review'
+import { buildReview, runImport, shouldInvert, type ReviewRow, type RowStatus } from './review'
+import UnreadLines from './UnreadLines'
 
 type Show = 'all' | 'on' | 'off'
 /** Um extrato pode ter milhares de linhas: mostra aos poucos para não travar. */
 const STEP = 50
+
+/** Podem repetir algo que já está no app: começam desmarcadas. */
+const DOUBTFUL: RowStatus[] = ['similar', 'installment', 'invoice']
 
 const count = (n: number, one: string, many: string) => `${n.toLocaleString('pt-BR')} ${n === 1 ? one : many}`
 
@@ -34,15 +39,21 @@ export default function ReviewStep({ statement, onDone, onBack }: { statement: S
   const [flip, setFlip] = useState<boolean | null>(null)
   const [marks, setMarks] = useState(new Map<string, boolean>())
   const [categories, setCategories] = useState(new Map<string, Category>())
+  const [refused, setRefused] = useState<ReadonlySet<string>>(new Set())
+  const [decimal, setDecimal] = useState<Decimal>()
   const [show, setShow] = useState<Show>('all')
   const [limit, setLimit] = useState(STEP)
 
-  const invert = flip ?? shouldInvert(statement.rows, target)
-  const rows = useMemo(
-    () => (data && target ? buildReview(data, statement.rows, target, invert).sort((a, b) => b.occurred_on.localeCompare(a.occurred_on)) : []),
-    [data, statement.rows, target, invert],
+  const content = useMemo(
+    () => (decimal ? readStatement(statement.text, { name: statement.name, decimal }) : statement.content),
+    [statement, decimal],
   )
-  const isOn = (r: ReviewRow) => r.status !== 'duplicate' && (marks.get(r.key) ?? r.status === 'new')
+  const invert = flip ?? shouldInvert(content.rows, target)
+  const rows = useMemo(
+    () => (data && target ? buildReview(data, content.rows, target, invert, refused).sort((a, b) => b.occurred_on.localeCompare(a.occurred_on)) : []),
+    [data, content.rows, target, invert, refused],
+  )
+  const isOn = (r: ReviewRow) => marks.get(r.key) ?? (r.status === 'new' || r.status === 'settle')
   // Categoria escolhida só vale se ainda combina com o sinal (gasto ou entrada).
   const categoryOf = (r: ReviewRow) => {
     const picked = categories.get(r.key)
@@ -51,22 +62,26 @@ export default function ReviewStep({ statement, onDone, onBack }: { statement: S
   }
   const selected = rows.filter(isOn)
   const existing = rows.filter((r) => r.status === 'duplicate').length
-  const doubtful = rows.filter((r) => r.status === 'similar' || r.status === 'invoice').length
+  const doubtful = rows.filter((r) => DOUBTFUL.includes(r.status)).length
+  const settling = selected.filter((r) => r.settle)
   const totals = selected.reduce((a, r) => ({ ...a, [r.signed_cents > 0 ? 'in' : 'out']: a[r.signed_cents > 0 ? 'in' : 'out'] + Math.abs(r.signed_cents) }), { in: 0, out: 0 })
   const shown = rows.filter((r) => show === 'all' || isOn(r) === (show === 'on'))
 
   const onCheck = useCallback((key: string, on: boolean) => setMarks((m) => new Map(m).set(key, on)), [])
   const onCategory = useCallback((key: string, category: Category) => setCategories((m) => new Map(m).set(key, category)), [])
-  const changeTarget = (next: Source) => { setTarget(next); setFlip(null); setMarks(new Map()); setLimit(STEP) }
-  const markAll = (on: boolean) => setMarks(new Map(rows.map((r) => [r.key, on])))
+  const onRefuse = useCallback((key: string, no: boolean) => setRefused((s) => new Set(no ? [...s, key] : [...s].filter((k) => k !== key))), [])
+  const changeTarget = (next: Source) => { setTarget(next); setFlip(null); setMarks(new Map()); setRefused(new Set()); setLimit(STEP) }
+  // O que já foi importado só volta se a pessoa marcar aquela linha.
+  const markAll = (on: boolean) => setMarks(new Map(rows.map((r) => [r.key, on && r.status !== 'duplicate'])))
 
   const submit = async () => {
     if (!target || selected.length === 0) return
     try {
-      const ids = await save.mutateAsync({ target, invert, rows: selected.map((r) => ({ key: r.key, occurred_on: r.occurred_on, amount_cents: r.amount_cents, description: r.description, category: categoryOf(r) })) })
+      const result = await save.mutateAsync({ target, invert, rows: selected.map((r) => ({ ...r, category: categoryOf(r), again: r.status === 'duplicate' })) })
       onDone({
-        ids, card: target.kind === 'card', name: [...accounts, ...cards].find((s) => s.id === target.id)?.name ?? '',
-        first: selected[selected.length - 1].occurred_on, last: selected[0].occurred_on, skipped: rows.length - ids.length,
+        result, card: target.kind === 'card', name: [...accounts, ...cards].find((s) => s.id === target.id)?.name ?? '',
+        first: selected[selected.length - 1].occurred_on, last: selected[0].occurred_on, skipped: rows.length - result.ids.length,
+        unread: content.unread.length, settled: settling.flatMap((r) => r.settle?.name ?? []),
       })
     } catch (e) {
       toast(errorMessage(e), 'error')
@@ -78,12 +93,12 @@ export default function ReviewStep({ statement, onDone, onBack }: { statement: S
       <section className="glass rounded-2xl p-4 space-y-4">
         <div className="flex items-center gap-3">
           <span className="row-icon" aria-hidden><FileText size={18} /></span>
-          <p className="flex-1 min-w-0 text-sm font-medium break-words">{statement.name}<span className="block text-xs font-normal text-muted">{count(statement.rows.length, 'lançamento', 'lançamentos')}</span></p>
+          <p className="flex-1 min-w-0 text-sm font-medium break-words">{statement.name}<span className="block text-xs font-normal text-muted">{count(content.rows.length, 'lançamento lido', 'lançamentos lidos')}</span></p>
           <button type="button" className="link-btn" onClick={onBack}>Trocar</button>
         </div>
-        <Field label="De qual conta ou cartão é este arquivo?" htmlFor={`${id}-alvo`}>
+        {content.rows.length > 0 && <Field label="De qual conta ou cartão é este arquivo?" htmlFor={`${id}-alvo`}>
           <SourceSelect id={`${id}-alvo`} value={target} onChange={changeTarget} accounts={accounts} cards={cards} />
-        </Field>
+        </Field>}
         {target && (target.kind === 'card' || invert) && (
           <Switch checked={invert} onChange={setFlip}>
             <span className="block text-sm font-medium">Trocar o sinal dos valores</span>
@@ -92,7 +107,10 @@ export default function ReviewStep({ statement, onDone, onBack }: { statement: S
         )}
       </section>
 
-      {target && (
+      {statement.content.ask && <DecimalQuestion ask={statement.content.ask} value={decimal} onChoose={setDecimal} />}
+      {content.unread.length > 0 && <UnreadLines lines={content.unread} asking={!!content.ask} />}
+
+      {target && content.rows.length > 0 && (
         <>
           <section className="glass rounded-2xl p-4 space-y-3" aria-label="Resumo do arquivo">
             <p className="font-bold">
@@ -103,6 +121,11 @@ export default function ReviewStep({ statement, onDone, onBack }: { statement: S
             <p className="text-sm text-soft" aria-live="polite">
               {selected.length === 0 ? 'Nada marcado para importar.' : `Marcados: saem ${money(totals.out)} e entram ${money(totals.in)}.`}
             </p>
+            {settling.length > 0 && (
+              <p className="text-sm text-soft">
+                {settling.length === 1 ? 'Um deles é uma conta ou renda fixa sua, que deixa de ficar pendente.' : `${settling.length.toLocaleString('pt-BR')} deles são contas ou rendas fixas suas, que deixam de ficar pendentes.`}
+              </p>
+            )}
             {doubtful > 0 && (
               <Notice kind="warning">
                 {doubtful === 1 ? 'Um lançamento ficou desmarcado porque pode' : 'Alguns ficaram desmarcados porque podem'} repetir algo que já está no app. O motivo aparece na lista. Marque se for mesmo novo.
@@ -121,7 +144,8 @@ export default function ReviewStep({ statement, onDone, onBack }: { statement: S
             </div>
             <ul className="glass rounded-2xl list">
               {shown.slice(0, limit).map((r) => (
-                <ImportRow key={r.key} row={r} checked={isOn(r)} category={categoryOf(r)} money={money} onCheck={onCheck} onCategory={onCategory} />
+                <ImportRow key={r.key} row={r} checked={isOn(r)} category={categoryOf(r)} refused={refused.has(r.key)} money={money}
+                  onCheck={onCheck} onCategory={onCategory} onRefuse={onRefuse} />
               ))}
               {shown.length === 0 && <li className="p-4 text-sm text-muted">Nenhum lançamento aqui.</li>}
             </ul>

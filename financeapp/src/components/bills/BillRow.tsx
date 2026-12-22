@@ -1,8 +1,8 @@
 import { Check, CircleAlert, CircleCheck, Clock, PencilLine, RotateCcw, SkipForward, type LucideIcon } from 'lucide-react'
-import { CATEGORY_COLORS, CATEGORY_ICONS } from '@/lib/categories'
+import { CATEGORY_COLORS, CATEGORY_ICONS, type Category } from '@/lib/categories'
 import { formatDayMonth, monthLabel, type ISODate, type MonthKey } from '@/lib/dates'
 import { billDisplayStatus, type BillDisplayStatus } from '@/lib/recurrence'
-import type { BillOccurrence, IncomeOccurrence } from '@/lib/types'
+import type { BillOccurrence, IncomeOccurrence, RecurringBill, RecurringIncome } from '@/lib/types'
 
 const STATUS: Record<BillDisplayStatus, { text: (day: string) => string; color: string; icon: LucideIcon }> = {
   atrasada: { text: (d) => `Atrasada, venceu em ${d}`, color: 'var(--negative)', icon: CircleAlert },
@@ -45,6 +45,20 @@ function Row({ icon, tint, name, amount, status, settled, action, onUndo, onEdit
           ? <button type="button" className="btn-soft" onClick={action.onClick} aria-label={`${action.label} ${name}, ${amount}`}><Check size={16} aria-hidden /> {action.label}</button>
           : <button type="button" className="link-btn quiet" onClick={onUndo} aria-label={`Desfazer: ${name} volta a ficar em aberto`}><RotateCcw size={16} aria-hidden /> Desfazer</button>}
       </div>
+    </li>
+  )
+}
+
+/** Conta ou renda cadastrada que ainda não começou: sem isto ela sumiria da tela até o mês certo. */
+export function StartsLater({ item, category, money, onEdit }: { item: RecurringBill | RecurringIncome; category: Category; money: (cents: number) => string; onEdit: () => void }) {
+  return (
+    <li className="bill-row flex items-center gap-3">
+      <span className="row-icon" style={{ background: `${CATEGORY_COLORS[category]}22` }} aria-hidden>{CATEGORY_ICONS[category]}</span>
+      <span className="flex-1 min-w-0">
+        <span className="block text-sm font-medium break-words">{item.name}</span>
+        <span className="block text-xs text-muted mt-0.5">{money(item.amount_cents)}, começa em {monthLabel(item.start_month, 'long')}</span>
+      </span>
+      <button type="button" className="link-btn quiet" onClick={onEdit} aria-label={`Editar ${item.name}`}><PencilLine size={16} aria-hidden /> Editar</button>
     </li>
   )
 }

@@ -5,7 +5,7 @@ import { addMonths, formatDayMonth, monthLabel, todayLocal } from '@/lib/dates'
 import { invoiceDates, invoiceMonthFor } from '@/lib/invoice'
 import type { CardWithInvoices } from '@/lib/queries'
 import { MAX_INSTALLMENTS } from '@/lib/validation'
-import { countOf, describeSplit, LIST_MAX, totalOf, type InstallmentChoice } from './installments'
+import { aboutEach, countOf, describeSplit, LIST_MAX, totalOf, type InstallmentChoice } from './installments'
 
 interface Props {
   id: (name: string) => string
@@ -26,7 +26,7 @@ export default function InstallmentFields({ id, value, onChange, card, cents, mo
   const count = countOf(value)
   const split = count !== null && count > 1
   const amount = cents !== null && cents > 0 ? cents : null
-  const option = (n: number) => (amount ? describeSplit(totalOf(value, amount, n), n, money).replace(/ e .*/, '') : `${n}x`)
+  const option = (n: number) => (amount ? `${n}x de ${aboutEach(totalOf(value, amount, n), n, money)}` : `${n}x`)
   const open = invoiceMonthFor(todayLocal(), card)
   const invoices = [addMonths(open, -1), open, addMonths(open, 1)]
   const left = split && value.ongoing ? count - value.next + 1 : (count ?? 0)

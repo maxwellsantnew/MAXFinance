@@ -1,14 +1,16 @@
 import Link from 'next/link'
 import { useRouter } from 'next/router'
-import type { ReactNode } from 'react'
+import { Fragment, type ReactNode } from 'react'
 import { ArrowLeftRight, Bell, CalendarCheck, Eye, EyeOff, Landmark, LayoutDashboard, PieChart, Route, Settings } from 'lucide-react'
 import { LogoMark, LogoName } from '@/components/brand/Logo'
+import { dueHref } from '@/components/home/logic'
 import MonthSelector from '@/components/MonthSelector'
+import { plural } from '@/components/plans/logic'
 import { useMonthHref } from '@/hooks/useSelectedMonth'
-import { currentMonthKey } from '@/lib/dates'
+import { monthKey } from '@/lib/dates'
 import { errorMessage } from '@/lib/errors'
 import { applyUpdate, usePwa } from '@/lib/pwa'
-import { useMonth, useSettings, useUpdateSettings } from '@/lib/queries'
+import { useGeneratedMonths, useOverdueDues, useSettings, useToday, useUpdateSettings } from '@/lib/queries'
 import { useReminderSync } from '@/lib/reminders'
 import { useUI } from '@/lib/store'
 import { useVaultState } from '@/lib/vault/client'
@@ -38,7 +40,11 @@ export default function AppShell({ children, monthSelector = false }: AppShellPr
   const { updateReady } = usePwa()
   const { recovered } = useVaultState()
   useReminderSync()
-  const overdueCount = useMonth(currentMonthKey()).data?.overdue.length ?? 0
+  // Quando o mês vira com o app aberto, a página começa de novo: o mês escolhido por padrão é o atual.
+  const month = monthKey(useToday())
+  // Em qualquer tela, gera as contas do mês e as dos meses em que o app não foi aberto.
+  useGeneratedMonths(month)
+  const overdue = useOverdueDues().data ?? []
   const items = NAV_ITEMS.filter((i) => i.simple || settings?.mode !== 'simples')
   const hidden = settings?.hide_values ?? false
 
@@ -54,13 +60,13 @@ export default function AppShell({ children, monthSelector = false }: AppShellPr
           <LogoMark className="brand-mark" />
           <LogoName className="text-sm brand-name" />
         </div>
-        {monthSelector && <MonthSelector />}
+        {monthSelector && <MonthSelector key={month} />}
         <div className="flex items-center gap-2">
-          {overdueCount > 0 && (
-            <Link href="/contas" className="pending-chip" aria-label={`${overdueCount} conta(s) atrasada(s)`}>
+          {overdue.length > 0 && (
+            <Link href={dueHref(overdue[0].kind)} className="pending-chip" aria-label={plural(overdue.length, 'conta atrasada', 'contas atrasadas')}>
               <Bell size={12} aria-hidden />
-              <span aria-hidden>{overdueCount}</span>
-              <span className="pending-chip-text" aria-hidden>atrasada{overdueCount > 1 ? 's' : ''}</span>
+              <span aria-hidden>{overdue.length}</span>
+              <span className="pending-chip-text" aria-hidden>atrasada{overdue.length > 1 ? 's' : ''}</span>
             </Link>
           )}
           <button type="button" className="icon-btn" aria-pressed={hidden} aria-label="Esconder valores" onClick={toggleValues}>
@@ -101,7 +107,7 @@ export default function AppShell({ children, monthSelector = false }: AppShellPr
             <button type="button" className="chip" onClick={applyUpdate}>Atualizar</button>
           </div>
         )}
-        {children}
+        <Fragment key={month}>{children}</Fragment>
       </main>
 
       <nav className="mobile-nav" aria-label="Menu principal">

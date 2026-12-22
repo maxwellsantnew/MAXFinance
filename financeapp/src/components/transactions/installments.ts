@@ -37,6 +37,12 @@ export function describeSplit(totalCents: number, count: number, money: (cents: 
   return bigger === 0 ? `${count}x de ${money(last)}` : `${bigger}x de ${money(amounts[0])} e ${count - bigger}x de ${money(last)}`
 }
 
+/** Valor de cada parcela em poucas palavras. Quando não divide exato, diz "cerca de": 3 de R$ 33,34 seriam R$ 100,02. */
+export function aboutEach(totalCents: number, count: number, money: (cents: number) => string): string {
+  const each = money(Math.round(totalCents / count))
+  return totalCents % count === 0 ? each : `cerca de ${each}`
+}
+
 /** Um dia que cai na fatura escolhida. */
 export function dayInInvoice(card: CardCycle, invoice: MonthKey, today: ISODate = todayLocal()): ISODate {
   const open = invoiceMonthFor(today, card)
