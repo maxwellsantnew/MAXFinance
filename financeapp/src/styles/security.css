@@ -66,6 +66,7 @@
 .sec-code { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10px 6px; padding: 18px 12px; border-radius: 16px; text-align: center;
   background: var(--bg-card2); border: 1px dashed var(--border-light); font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
   font-size: clamp(19px, 6vw, 24px); font-weight: 600; letter-spacing: 0.08em; user-select: all; -webkit-user-select: all; }
+.sec-code-line { display: block; font-size: clamp(16px, 5vw, 20px); letter-spacing: 0.02em; white-space: nowrap; }
 .sec-code-input { font-family: ui-monospace, 'SF Mono', Menlo, Consolas, monospace; letter-spacing: 0.08em; text-transform: uppercase; resize: none; line-height: 1.6; }
 
 .sec-password { position: relative; }

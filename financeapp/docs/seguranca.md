@@ -104,6 +104,7 @@ body   = dados cifrados com a chave dos dados
 
 - São 24 letras e números sorteados (120 bits), sem os caracteres que se confundem.
 - Serve para quem esqueceu o PIN. O app abre, pede um PIN novo e mostra **um código novo**. O antigo deixa de valer.
+- Enquanto a pessoa não confirmar que guardou o código, o app mostra um aviso no Início e em Configurações.
 - Ele não depende da chave do aparelho. **O arquivo do cofre junto com o código abre em qualquer lugar.** Guarde o
   código longe do aparelho, em papel ou em um gerenciador de senhas.
 
@@ -125,8 +126,15 @@ A biometria não é só um "sim ou não" na tela. Ela libera um segredo, e o seg
 3. Ele lê a geração de volta e compara. Só então diz que salvou.
 4. Ficam guardadas as três gerações mais novas.
 
-Se a mais nova estiver danificada, o app abre a anterior. Se existir arquivo, mas nenhum puder ser lido,
-ele mostra a tela de cofre danificado. Ele nunca finge que é um app novo.
+Se a mais nova estiver danificada, no conteúdo ou nas chaves, o app abre a anterior e avisa. Isso só vale para gerações
+com as mesmas chaves: um PIN antigo nunca volta a abrir. Se existir arquivo, mas nenhum puder ser lido, ele mostra a tela
+de cofre danificado. Ele nunca finge que é um app novo.
+
+Se o arquivo está inteiro e quem não entendeu foi o app (versão antiga lendo dados novos), ele pede para atualizar. Não
+volta no tempo e não oferece apagar.
+
+Restaurar uma cópia por cima de um cofre trancado usa a mesma chave do aparelho. Se faltar espaço ou bateria no meio, o
+cofre antigo continua abrindo com o PIN dele.
 
 **Limite conhecido:** quem consegue mexer nos arquivos do app pode apagar a gravação mais nova e fazer o app voltar para
 uma das duas anteriores. O app percebe um arquivo alterado, mas não percebe um arquivo que sumiu.
@@ -136,6 +144,11 @@ uma das duas anteriores. O app percebe um arquivo alterado, mas não percebe um 
 - Só existe com PIN. Ao bloquear, o app descarta a chave e os dados que estavam na memória.
 - Bloqueia depois de um tempo em segundo plano. O padrão é 1 minuto, e a pessoa pode escolher de "na hora" a 15 minutos.
 - Bloqueia também depois de 5 minutos sem toque, com o app aberto.
+- Vale em todas as páginas, inclusive na Política de Privacidade.
+- Usa o relógio, e não um cronômetro, porque o iPhone congela os cronômetros em segundo plano. Se o relógio andar para
+  trás, o app bloqueia.
+- Enquanto uma janela do sistema está aberta (escolher arquivo, compartilhar, Face ID), o bloqueio espera no máximo 5
+  minutos. Com o código de recuperação na tela, no máximo 10.
 - Em segundo plano, a tela fica coberta. No Android, o app também bloqueia captura de tela. No iPhone, a
   captura feita pela própria pessoa continua possível.
 - **Limite conhecido:** o JavaScript não garante quando a memória é apagada de verdade. O app limpa as chaves que
@@ -143,7 +156,8 @@ uma das duas anteriores. O app percebe um arquivo alterado, mas não percebe um 
 
 ### Cópia de segurança (`.maxbackup`)
 
-- Usa uma senha própria, diferente do PIN: pelo menos 12 caracteres, variados, e não só números.
+- Usa uma senha própria, diferente do PIN: pelo menos 12 caracteres. O app recusa palavras muito comuns, sequências e
+  repetições, e pode sortear uma senha de 80 bits.
 - Mesmos parâmetros do Argon2id, HKDF-SHA-256 e AES-256-GCM, com sal novo em cada cópia.
 - Não depende do aparelho. É assim que os dados passam para um celular novo.
 - **Cofre conferido:** o app abre a cópia de verdade e compara o resumo SHA-256 com o que foi salvo.

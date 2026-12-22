@@ -62,7 +62,7 @@ export default function CreateBackup({ onVerify, onClose }: { onVerify: () => vo
     setErrors({})
     setNote(null)
   }
-  const copySuggested = async () => setNote(await copyText(suggested ?? '') ? 'Senha copiada. Cole no seu app de senhas.' : 'Não deu para copiar. Anote a senha.')
+  const copySuggested = async () => setNote(await copyText(suggested ?? '') ? 'Senha copiada. Cole no seu app de senhas.' : 'Não deu para copiar. Anote com os tracinhos.')
 
   const save = async () => {
     const file = prepared.current
@@ -100,8 +100,8 @@ export default function CreateBackup({ onVerify, onClose }: { onVerify: () => vo
           onChange={(v) => { setAgain(v); setErrors({}) }} />
         {suggested ? (
           <>
-            <p className="sec-code" aria-label={`Senha sorteada: ${[...suggested].join(' ')}`}>{suggested.split('-').map((g, i) => <span key={i} aria-hidden>{g}</span>)}</p>
-            <button type="button" className="btn-ghost sec-btn-icon sec-wide" onClick={() => void copySuggested()}><Copy size={16} aria-hidden />Copiar com os tracinhos</button>
+            <p className="sec-code sec-code-line">{suggested}</p>
+            <button type="button" className="btn-ghost sec-btn-icon sec-wide" onClick={() => void copySuggested()}><Copy size={16} aria-hidden />Copiar senha</button>
             <p role="status" className="field-hint sec-center" hidden={!note}>{note}</p>
           </>
         ) : (
