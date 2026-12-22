@@ -16,9 +16,9 @@
     "mobile:sync": "npm run build && cap sync",
     "mobile:android": "npm run mobile:sync && cap open android",
     "mobile:ios": "npm run mobile:sync && cap open ios",
-    "mobile:assets": "npx --yes @capacitor/assets@4 generate --android --ios --iconBackgroundColor \"#0a0e1a\" --iconBackgroundColorDark \"#0a0e1a\" --splashBackgroundColor \"#0a0e1a\" --splashBackgroundColorDark \"#0a0e1a\"",
     "preview": "node scripts/serve-out.mjs",
-    "palettes": "node scripts/generate-palettes.mjs"
+    "palettes": "node scripts/generate-palettes.mjs",
+    "check:out": "node scripts/check-out.mjs"
   },
   "dependencies": {
     "@aparajita/capacitor-secure-storage": "8.0.1",

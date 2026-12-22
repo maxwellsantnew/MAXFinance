@@ -1,5 +1,19 @@
 apply plugin: 'com.android.application'
 
+/*
+ * Assinatura da versão final. A chave e as senhas ficam FORA do repositório:
+ *  - no GitHub Actions, em variáveis de ambiente (veja .github/workflows/app-mobile.yml);
+ *  - no computador, em ~/.maxfinance/keystore.properties (veja docs/app-mobile.md).
+ * Sem nenhuma das duas, o release sai sem assinatura e não instala em nenhum celular.
+ */
+def arquivoAssinatura = new File(System.getProperty('user.home'), '.maxfinance/keystore.properties')
+def assinatura = new Properties()
+if (arquivoAssinatura.exists()) {
+    arquivoAssinatura.withInputStream { assinatura.load(it) }
+}
+def segredo = { String variavel, String propriedade -> System.getenv(variavel) ?: assinatura.getProperty(propriedade) }
+def caminhoKeystore = segredo('ANDROID_KEYSTORE_PATH', 'storeFile')
+
 android {
     namespace = "com.maxwellsantnew.maxfinance"
     compileSdk = rootProject.ext.compileSdkVersion
@@ -7,19 +21,34 @@ android {
         applicationId "com.maxwellsantnew.maxfinance"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
+        // versionCode: número inteiro que SEMPRE sobe a cada versão enviada; o Android recusa instalar um menor.
         versionCode 1
-        versionName "1.0"
-        testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        versionName "1.0.0"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
              // Default: https://android.googlesource.com/platform/frameworks/base/+/282e181b58cf72b6ca770dc7ca5f91f135444502/tools/aapt/AaptAssets.cpp#61
             ignoreAssetsPattern = '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (caminhoKeystore) {
+            release {
+                storeFile file(caminhoKeystore)
+                storePassword segredo('ANDROID_KEYSTORE_PASSWORD', 'storePassword')
+                keyAlias segredo('ANDROID_KEY_ALIAS', 'keyAlias')
+                keyPassword segredo('ANDROID_KEY_PASSWORD', 'keyPassword')
+            }
+        }
+    }
     buildTypes {
         release {
+            // Sem R8 de propósito. O Capacitor acha os plugins por reflexão, e um método removido por engano
+            // só daria erro com o app aberto (por exemplo, na hora de ler a chave do cofre). As telas e as
+            // regras do app são JavaScript, que o R8 não toca: o ganho seria pequeno.
+            // Só ligue depois de testar cofre, biometria, cópia e lembretes em um aparelho.
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
+            signingConfig = signingConfigs.findByName('release')
         }
     }
 }
@@ -36,19 +65,7 @@ dependencies {
     implementation "androidx.coordinatorlayout:coordinatorlayout:$androidxCoordinatorLayoutVersion"
     implementation "androidx.core:core-splashscreen:$coreSplashScreenVersion"
     implementation project(':capacitor-android')
-    testImplementation "junit:junit:$junitVersion"
-    androidTestImplementation "androidx.test.ext:junit:$androidxJunitVersion"
-    androidTestImplementation "androidx.test.espresso:espresso-core:$androidxEspressoCoreVersion"
     implementation project(':capacitor-cordova-android-plugins')
 }
 
 apply from: 'capacitor.build.gradle'
-
-try {
-    def servicesJSON = file('google-services.json')
-    if (servicesJSON.text) {
-        apply plugin: 'com.google.gms.google-services'
-    }
-} catch(Exception e) {
-    logger.info("google-services.json not found, google-services plugin not applied. Push Notifications won't work")
-}

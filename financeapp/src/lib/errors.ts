@@ -1,4 +1,3 @@
-import { NewerSchemaError } from './engine/schema'
 import { VaultError } from './vault/errors'
 
 /** Erro de regra do app, com a mensagem já pronta para mostrar. */
@@ -15,6 +14,6 @@ export class AppError extends Error {
 }
 
 export function errorMessage(err: unknown): string {
-  if (err instanceof AppError || err instanceof VaultError || err instanceof NewerSchemaError) return err.message
+  if (err instanceof AppError || err instanceof VaultError) return err.message
   return 'Algo deu errado. Tente novamente.'
 }

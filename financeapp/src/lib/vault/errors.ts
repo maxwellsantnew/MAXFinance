@@ -14,6 +14,7 @@ export type VaultErrorCode =
   | 'biometric_cancelled'
   | 'invalid_file'
   | 'invalid_pin'
+  | 'newer_version'
 
 const MESSAGES: Record<VaultErrorCode, string> = {
   unsupported: 'Este navegador não tem os recursos de segurança que o app precisa. Atualize o sistema e tente de novo.',
@@ -29,6 +30,7 @@ const MESSAGES: Record<VaultErrorCode, string> = {
   biometric_failed: 'Não foi possível usar a biometria. Use o PIN.',
   biometric_cancelled: 'Biometria cancelada.',
   invalid_file: 'Este arquivo não é uma cópia de segurança do MAXFinance.',
+  newer_version: 'Estes dados foram gravados por uma versão mais nova do app. Atualize o MAXFinance para abrir.',
   invalid_pin: 'O PIN precisa ter de 6 a 12 números e não pode ser óbvio, como 123456 ou 000000.',
 }
 

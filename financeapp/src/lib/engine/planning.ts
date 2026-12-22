@@ -643,12 +643,21 @@ export function freedomLine(data: VaultData, today: ISODate = todayLocal()) {
 
   for (const bill of data.recurring_bills) {
     if (!bill.active || !bill.end_month || bill.end_month < first) continue
+    const saved = new Map(data.bill_occurrences.filter((o) => o.recurring_bill_id === bill.id).map((o) => [o.month, o]))
     const start = later(first, bill.start_month)
-    const count = monthDiff(start, bill.end_month) + 1
-    for (let i = 0; i < count && i < HORIZON_MAX; i++) addLoad(addMonths(start, i), bill.amount_cents)
+    const months = Array.from({ length: monthDiff(start, bill.end_month) + 1 }, (_, i) => addMonths(start, i))
+    const late = [...saved.values()].filter((o) => o.month < first).map((o) => o.month)
+    // Mês já pago ou pulado não é mais compromisso; mês atrasado ainda é.
+    const left = [...late, ...months].flatMap((month) => {
+      const occurrence = saved.get(month)
+      if (occurrence && occurrence.status !== 'pending') return []
+      return [{ month, cents: occurrence?.amount_cents ?? bill.amount_cents }]
+    })
+    if (left.length === 0) continue
+    left.forEach((l) => addLoad(l.month, l.cents))
     events.push({
       kind: 'bill', id: bill.id, label: bill.name, last_month: bill.end_month, free_from: addMonths(bill.end_month, 1),
-      monthly_cents: bill.amount_cents, remaining_cents: bill.amount_cents * count, remaining_count: count,
+      monthly_cents: bill.amount_cents, remaining_cents: sumOf(left, (l) => l.cents), remaining_count: left.length,
     })
   }
 
@@ -681,11 +690,11 @@ export function listInstallmentGroups(data: VaultData, today: ISODate = todayLoc
   for (const t of data.transactions) {
     if (t.installment_group) groups.set(t.installment_group, [...(groups.get(t.installment_group) ?? []), t])
   }
-  const open = new Map(data.credit_cards.map((c) => [c.id, invoiceMonthFor(today, c)]))
+  const unpaid = new Set(unpaidInvoices(data, today).map((i) => i.id))
   return [...groups].map(([group, rows]) => {
     rows.sort((a, b) => (a.installment_number ?? 0) - (b.installment_number ?? 0))
-    const current = open.get(rows[0].card_id ?? '') ?? currentMonthKey()
-    const left = rows.filter((r) => (r.invoice_month ?? '') >= current)
+    // Mesma regra da Linha da liberdade: falta a parcela de fatura que ainda não foi paga, inclusive a vencida.
+    const left = rows.filter((r) => unpaid.has(`${r.card_id}:${r.invoice_month}`))
     return {
       group, description: rows[0].description, category: rows[0].category, card_id: rows[0].card_id,
       total: rows[0].installment_total ?? rows.length, next_number: left[0]?.installment_number ?? null,

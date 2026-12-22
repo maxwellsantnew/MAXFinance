@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Só a pasta temporária pode ser compartilhada, um arquivo por vez e com a pessoa escolhendo o destino.
+     A pasta do cofre (files/cofre) fica de fora de propósito. -->
 <paths xmlns:android="http://schemas.android.com/apk/res/android">
-    <external-path name="my_images" path="." />
-    <cache-path name="my_cache_images" path="." />
+    <cache-path name="temporarios" path="." />
 </paths>

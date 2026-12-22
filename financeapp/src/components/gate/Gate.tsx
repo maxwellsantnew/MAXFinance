@@ -3,7 +3,7 @@ import { LogoMark } from '@/components/brand/Logo'
 import { followAppearance } from '@/lib/appearance'
 import { errorMessage } from '@/lib/errors'
 import { isIosBrowser, isStandalone } from '@/lib/pwa'
-import { bootVault, startAutoLock, useVaultState } from '@/lib/vault/client'
+import { bootVault, startAutoLock, useGateStatus, useVaultState } from '@/lib/vault/client'
 import DamagedScreen from './DamagedScreen'
 import InstallScreen from './InstallScreen'
 import LockScreen from './LockScreen'
@@ -30,7 +30,8 @@ function Opening({ error, onRetry }: { error: string | null; onRetry: () => void
  * todas são desmontadas quando ele bloqueia.
  */
 export function Gate({ children }: { children: ReactNode }) {
-  const { status, data } = useVaultState()
+  const { data } = useVaultState()
+  const status = useGateStatus()
   const [error, setError] = useState<string | null>(null)
   const [attempt, setAttempt] = useState(0)
   const [needsInstall, setNeedsInstall] = useState(false)

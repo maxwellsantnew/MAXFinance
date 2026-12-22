@@ -9,7 +9,9 @@ import { currentMonthKey } from '@/lib/dates'
 import { errorMessage } from '@/lib/errors'
 import { applyUpdate, usePwa } from '@/lib/pwa'
 import { useMonth, useSettings, useUpdateSettings } from '@/lib/queries'
+import { useReminderSync } from '@/lib/reminders'
 import { useUI } from '@/lib/store'
+import { useVaultState } from '@/lib/vault/client'
 
 /** `simple`: aparece também no modo simples. */
 export const NAV_ITEMS = [
@@ -34,6 +36,8 @@ export default function AppShell({ children, monthSelector = false }: AppShellPr
   const updateSettings = useUpdateSettings()
   const toast = useUI((s) => s.toast)
   const { updateReady } = usePwa()
+  const { recovered } = useVaultState()
+  useReminderSync()
   const overdueCount = useMonth(currentMonthKey()).data?.overdue.length ?? 0
   const items = NAV_ITEMS.filter((i) => i.simple || settings?.mode !== 'simples')
   const hidden = settings?.hide_values ?? false
@@ -86,8 +90,13 @@ export default function AppShell({ children, monthSelector = false }: AppShellPr
       </nav>
 
       <main id="conteudo" className="app-main">
+        {recovered && (
+          <div className="app-banner app-banner-warning" role="status">
+            <span>A última gravação estava com defeito, então abrimos a anterior. Confira se o último lançamento está aqui.</span>
+          </div>
+        )}
         {updateReady && (
-          <div className="update-banner" role="status">
+          <div className="app-banner" role="status">
             <span>Há uma versão nova do MAXFinance pronta.</span>
             <button type="button" className="chip" onClick={applyUpdate}>Atualizar</button>
           </div>

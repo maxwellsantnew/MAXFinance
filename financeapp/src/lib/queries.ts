@@ -188,9 +188,10 @@ const readName = (d: VaultData) => d.display_name
 export const useDisplayName = () => useLocal(readName)
 export const useSetDisplayName = () => useChange(ledger.setDisplayName)
 
-const HIDDEN = 'R$ ••••'
-/** Formata dinheiro para a tela, respeitando "esconder valores". */
+const NBSP = '\u00a0'
+const HIDDEN = `R$${NBSP}••••`
+/** Formata dinheiro para a tela, respeitando "esconder valores". O "R$" nunca se separa do número. */
 export function useMoney() {
   const hidden = useVaultState().data?.settings.hide_values ?? false
-  return useCallback((cents: number, options?: { signed?: boolean }) => (hidden ? HIDDEN : formatBRL(cents, options)), [hidden])
+  return useCallback((cents: number, options?: { signed?: boolean }) => (hidden ? HIDDEN : formatBRL(cents, options).replace(' ', NBSP)), [hidden])
 }

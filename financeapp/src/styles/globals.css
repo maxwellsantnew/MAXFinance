@@ -1,4 +1,7 @@
 @import './palettes.css';
+@import './settings.css';
+@import './security.css';
+@import './plans.css';
 
 @tailwind base;
 @tailwind components;
@@ -523,8 +526,9 @@ button:focus:not(:focus-visible), a:focus:not(:focus-visible) { outline: none; }
 .privacy-cover { display: none; position: fixed; inset: 0; z-index: 20000; background: var(--bg); }
 .coberto .privacy-cover { display: block; }
 
-.update-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 16px 0; padding: 10px 14px;
+.app-banner { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 12px 16px 0; padding: 10px 14px;
   border-radius: 12px; font-size: 13px; background: var(--accent-soft); border: 1px solid var(--accent-line); }
+.app-banner-warning { background: var(--warning-soft); border-color: var(--warning-line); }
 
 /* Números alinhados em colunas */
 .num, .page { font-variant-numeric: tabular-nums; }

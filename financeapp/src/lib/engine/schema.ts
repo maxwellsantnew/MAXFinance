@@ -10,6 +10,7 @@ import { z } from 'zod'
 import { ACCOUNT_TYPES, ALL_CATEGORIES, PAYMENT_METHODS } from '../categories'
 import { isValidISODate, isValidMonthKey } from '../dates'
 import { MAX_AMOUNT_CENTS } from '../money'
+import { VaultError } from '../vault/errors'
 
 // Sem isso o zod testa `new Function`, que a política de segurança do app proíbe.
 z.config({ jitless: true })
@@ -178,19 +179,13 @@ export function normalizeHome(home: Settings['home']): Settings['home'] {
   return [...kept, ...HOME_BLOCKS.filter((block) => !seen.has(block)).map((block) => ({ id: block, visible: true }))]
 }
 
-export class NewerSchemaError extends Error {
-  constructor() {
-    super('Estes dados foram gravados por uma versão mais nova do app. Atualize o MAXFinance para abrir.')
-  }
-}
-
 /**
  * Dados lidos do próprio cofre. São autenticados, então aqui só completamos o
  * que versões anteriores não tinham.
  */
 export function upgradeData(raw: unknown): VaultData {
   const version = (raw as { schema?: unknown } | null)?.schema
-  if (typeof version === 'number' && version > SCHEMA_VERSION) throw new NewerSchemaError()
+  if (typeof version === 'number' && version > SCHEMA_VERSION) throw new VaultError('newer_version')
   const data = vaultDataSchema.parse(raw)
   data.settings.home = normalizeHome(data.settings.home)
   return data

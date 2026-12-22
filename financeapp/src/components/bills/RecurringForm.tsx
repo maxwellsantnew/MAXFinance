@@ -1,9 +1,10 @@
 import { useEffect, useId, useState } from 'react'
+import CategoryPicker from '@/components/transactions/CategoryPicker'
 import Field from '@/components/ui/Field'
 import Modal from '@/components/ui/Modal'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { AppError, errorMessage } from '@/lib/errors'
-import { BILL_CATEGORIES, CATEGORY_COLORS, CATEGORY_ICONS, EXPENSE_CATEGORIES } from '@/lib/categories'
+import { BILL_CATEGORIES, EXPENSE_CATEGORIES } from '@/lib/categories'
 import { addMonths, monthLabel, type MonthKey } from '@/lib/dates'
 import { formatCentsForInput, parseBRL } from '@/lib/money'
 import {
@@ -76,7 +77,7 @@ export default function RecurringForm(props: Props) {
     try {
       if (editing) await update.mutateAsync({ id: editing.id, input: body, from: month })
       else await create.mutateAsync({ ...body, start_month: month })
-      toast(editing ? `Alterações valem a partir de ${monthLabel(month, 'long')}.` : 'Cadastrado. Ele vai aparecer todo mês.')
+      toast(editing ? `Mudança salva a partir de ${monthLabel(month, 'long')}.` : `${kind === 'bill' ? 'Conta' : 'Renda'} fixa cadastrada. Aparece todo mês.`)
       onClose()
     } catch (e) {
       if (e instanceof AppError && e.fields) setErrors(e.fields)
@@ -103,7 +104,7 @@ export default function RecurringForm(props: Props) {
     setConfirm(null)
     try {
       await remove.mutateAsync(editing.id)
-      toast('Excluída. Os pagamentos já lançados continuam no histórico.')
+      toast('Excluída. O que já foi registrado continua em Gastos.')
       onClose()
     } catch (e) {
       toast(errorMessage(e), 'error')
@@ -121,13 +122,13 @@ export default function RecurringForm(props: Props) {
         title={editing ? `Editar ${label}` : kind === 'bill' ? 'Nova conta fixa' : 'Nova renda fixa'}
         footer={
           <div className="space-y-2">
-            <button type="button" className="btn-primary w-full py-3" onClick={submit} disabled={busy}>
-              {busy ? 'Salvando…' : editing ? 'Salvar' : 'Cadastrar'}
+            <button type="button" className="btn-primary w-full" onClick={submit} disabled={busy}>
+              {busy ? 'Salvando…' : editing ? 'Salvar alterações' : `Cadastrar ${label}`}
             </button>
             {editing && (
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" className="btn-ghost" onClick={() => setConfirm('end')}>Encerrar</button>
-                <button type="button" className="btn-ghost" style={{ color: 'var(--negative)' }} onClick={() => setConfirm('delete')}>Excluir</button>
+                <button type="button" className="btn-ghost is-danger" onClick={() => setConfirm('delete')}>Excluir</button>
               </div>
             )}
           </div>
@@ -135,9 +136,9 @@ export default function RecurringForm(props: Props) {
       >
         <Field label="Nome" htmlFor={id('name')} error={errors.name}>
           <input id={id('name')} className="fin-input" maxLength={60} value={name} onChange={(e) => setName(e.target.value)}
-            placeholder={kind === 'bill' ? 'Ex: Aluguel, Internet, Academia…' : 'Ex: Salário, Aluguel recebido…'} aria-invalid={!!errors.name || undefined} />
+            placeholder={kind === 'bill' ? 'Ex.: aluguel, internet, academia' : 'Ex.: salário, aluguel recebido'} aria-invalid={!!errors.name || undefined} />
         </Field>
-        <div className="grid grid-cols-2 gap-3">
+        <div className="pair-grid">
           <Field label="Valor" htmlFor={id('amount')} error={errors.amount_cents}>
             <input id={id('amount')} className="fin-input" inputMode="decimal" placeholder="0,00" value={amount}
               onChange={(e) => setAmount(e.target.value.replace(/[^0-9,.]/g, ''))} aria-invalid={!!errors.amount_cents || undefined} />
@@ -155,26 +156,11 @@ export default function RecurringForm(props: Props) {
           </select>
         </Field>
         {kind === 'bill' && (
-          <fieldset>
-            <legend className="field-label">Categoria</legend>
-            <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
-              {CATEGORIES.map((c) => (
-                <button key={c} type="button" aria-pressed={category === c} onClick={() => setCategory(c)}
-                  className="py-2 rounded-xl text-xs flex flex-col items-center gap-1 min-h-[52px]"
-                  style={{
-                    background: category === c ? CATEGORY_COLORS[c] + '33' : 'var(--bg-card2)',
-                    border: `1px solid ${category === c ? CATEGORY_COLORS[c] : 'var(--border)'}`,
-                    color: category === c ? 'var(--text-primary)' : 'var(--text-secondary)',
-                  }}>
-                  <span aria-hidden>{CATEGORY_ICONS[c]}</span><span>{c}</span>
-                </button>
-              ))}
-            </div>
-          </fieldset>
+          <CategoryPicker categories={CATEGORIES} value={category} onChange={setCategory} error={errors.category} />
         )}
         <p className="field-hint">
           {editing
-            ? `Valor e dia novos valem para ${monthLabel(month, 'long')} em diante, nas ocorrências ainda pendentes.`
+            ? `Valor e dia novos valem de ${monthLabel(month, 'long')} em diante. O que já foi ${kind === 'bill' ? 'pago' : 'recebido'} não muda.`
             : `Começa em ${monthLabel(month, 'long')} e se repete todo mês até você encerrar.`}
         </p>
       </Modal>
@@ -189,7 +175,7 @@ export default function RecurringForm(props: Props) {
       <ConfirmDialog
         open={confirm === 'delete'}
         title={`Excluir ${label}?`}
-        message="Todas as ocorrências (inclusive de meses passados) serão removidas. Os lançamentos já feitos continuam no extrato."
+        message={`Ela sai de todos os meses, inclusive dos passados. ${kind === 'bill' ? 'Os pagamentos' : 'Os recebimentos'} já registrados continuam em Gastos.`}
         confirmLabel="Excluir"
         danger
         onConfirm={deleteAll}

@@ -139,8 +139,16 @@ export class Vault<T extends object> {
       } catch {
         continue
       }
-      const data = this.deps.upgrade(JSON.parse(fromUtf8(plain)))
-      wipe(plain)
+      let data: T
+      try {
+        data = this.deps.upgrade(JSON.parse(fromUtf8(plain)))
+      } catch (e) {
+        // Gravado por uma versão mais nova do app: avisar, nunca voltar no tempo.
+        if (isVaultError(e)) throw e
+        continue
+      } finally {
+        wipe(plain)
+      }
       this.key = key
       this.header = header
       const stale = generations.filter((g) => g.header.epoch !== epoch).map((g) => g.seq)
@@ -246,8 +254,10 @@ export class Vault<T extends object> {
         const { header, key, data } = this.requireOpen()
         const draft = structuredClone(data)
         const result = change(draft)
+        // Mesma conferência da leitura: o app nunca grava algo que ele não consiga abrir depois.
+        const next = this.deps.upgrade(draft)
         try {
-          await this.write(draft, header, key)
+          await this.write(next, header, key)
           return result
         } catch (e) {
           if (!isVaultError(e, 'conflict') || attempt >= 3) throw e

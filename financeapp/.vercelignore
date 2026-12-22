@@ -1,5 +1,5 @@
-# Projetos nativos do app de celular: não fazem parte do deploy web.
+# Projetos nativos, artes e documentos: não fazem parte da publicação web.
 android/
 ios/
-mobile/
 resources/
+docs/

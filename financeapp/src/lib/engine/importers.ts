@@ -26,8 +26,16 @@ const clean = (text: string) =>
     // eslint-disable-next-line no-control-regex
     .replace(/[\u0000-\u001f\u007f]/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 120)
 
-/** Bancos brasileiros exportam em UTF-8 ou em Windows-1252. */
+/** Bancos brasileiros exportam em UTF-8 ou em Windows-1252; planilhas do Excel, às vezes em UTF-16. */
 export function decodeStatement(bytes: Uint8Array): string {
+  const starts = (...marks: number[]) => marks.every((mark, i) => bytes[i] === mark)
+  if (starts(0x25, 0x50, 0x44, 0x46)) {
+    throw new AppError('validation', 'Este arquivo é um PDF. No app do banco, escolha baixar o extrato em OFX ou CSV.')
+  }
+  if (starts(0x50, 0x4b, 0x03, 0x04) || starts(0xd0, 0xcf, 0x11, 0xe0)) {
+    throw new AppError('validation', 'Este arquivo é uma planilha do Excel ou está compactado. Baixe o extrato em OFX ou CSV.')
+  }
+  if (starts(0xff, 0xfe)) return new TextDecoder('utf-16le').decode(bytes)
   try {
     return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
@@ -36,13 +44,13 @@ export function decodeStatement(bytes: Uint8Array): string {
 }
 
 function numberToCents(raw: string): number | null {
-  const s = raw.trim().replace(/^\+/, '')
-  // Padrão OFX: ponto decimal e sem separador de milhar.
-  if (/^-?\d+(\.\d+)?$/.test(s)) {
-    const cents = Math.round(Number(s) * 100)
-    return Number.isSafeInteger(cents) ? cents : null
-  }
-  return parseBRL(s)
+  // Alguns bancos põem o sinal no fim: "45,90 D", "45,90-". C é crédito, D é débito.
+  const suffix = /^(.*\d)\s*([cd-])$/i.exec(raw.trim())
+  const s = (suffix?.[1] ?? raw).trim().replace(/\u2212/g, '-').replace(/^\+/, '')
+  // Ponto decimal sem separador de milhar. "1.234" fica para o parseBRL: aqui é mil.
+  const cents = /^-?\d+(\.(\d{1,2}|\d{4,}))?$/.test(s) ? Math.round(Number(s) * 100) : parseBRL(s)
+  if (cents === null || !Number.isSafeInteger(cents)) return null
+  return suffix && suffix[2].toLowerCase() !== 'c' ? -Math.abs(cents) : cents
 }
 
 export function parseOfx(text: string): StatementRow[] {
@@ -81,11 +89,13 @@ function splitCsv(line: string, separator: string): string[] {
   return [...cells, cell].map((s) => s.trim())
 }
 
-const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
+export const fold = (s: string) => s.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim()
 
 function parseDate(raw: string): ISODate | null {
   const s = raw.trim().slice(0, 10)
   if (isValidISODate(s)) return s
+  const compact = /^(\d{4})(\d{2})(\d{2})$/.exec(raw.trim())
+  if (compact && isValidISODate(compact.slice(1).join('-'))) return compact.slice(1).join('-')
   const m = /^(\d{1,2})[/.-](\d{1,2})[/.-](\d{4}|\d{2})$/.exec(raw.trim().split(' ')[0])
   if (!m) return null
   const iso = `${m[3].length === 2 ? `20${m[3]}` : m[3]}-${m[2].padStart(2, '0')}-${m[1].padStart(2, '0')}`
@@ -95,7 +105,8 @@ function parseDate(raw: string): ISODate | null {
 /** Acha sozinho as colunas de data, valor e descrição pelo cabeçalho. */
 export function parseCsv(text: string): StatementRow[] {
   const lines = text.replace(/^\uFEFF/, '').split(/\r?\n/).filter((l) => l.trim() !== '').slice(0, MAX_ROWS + 50)
-  const looksHeader = (cells: string[]) => cells.some((c) => /^(data|date|dt)\b/.test(fold(c))) && cells.length >= 2
+  const isDate = /^(data|date|dt|release_date)(\b|_)/
+  const looksHeader = (cells: string[]) => cells.some((c) => isDate.test(fold(c))) && cells.length >= 2
   for (const separator of [';', ',', '\t']) {
     const start = lines.slice(0, 40).findIndex((l) => looksHeader(splitCsv(l, separator)))
     if (start < 0) continue
@@ -107,26 +118,37 @@ export function parseCsv(text: string): StatementRow[] {
       }
       return -1
     }
-    const date = column(/^(data|date|dt)\b/)
-    const value = column(/^(valor|amount|value)\b/)
+    const date = column(isDate)
+    // Cartão com compra no exterior tem uma coluna em dólar antes da coluna em reais.
+    const value = column(/^valor.*r\$/, /^(valor|amount|value|transaction_net_amount)\b/)
+    const kind = column(/^(deb_cred|cred_deb|d\/c|c\/d|dc|tipo|natureza)\b/)
     const credit = column(/^(credito|entrada)/)
     const debit = column(/^(debito|saida)/)
-    const label = column(/^(descricao|historico|lancamento|estabelecimento|title|description|memo|detalhe)/, /^(identificador|nome)/)
+    const main = column(/^(descricao|estabelecimento|title|description|memo|detalhe)/, /^(historico|lancamento|titulo)/, /^(identificador|nome|transaction_type)/)
+    // "Pix enviado" sozinho não diz para quem foi: junta o histórico com a descrição.
+    const extra = column(/^(historico|titulo)/)
+    const describe = (cells: string[]) => {
+      const parts = [extra === main ? '' : (cells[extra] ?? ''), cells[main] ?? '']
+      return clean((parts[0] && !fold(parts[1]).includes(fold(parts[0])) ? parts : parts.slice(1)).join(' '))
+    }
     if (value < 0 && credit < 0 && debit < 0) continue
     const seen = new Map<string, number>()
     const rows = lines.slice(start + 1).flatMap((line): StatementRow[] => {
       const cells = splitCsv(line, separator)
       const on = parseDate(cells[date] ?? '')
       let amount = value >= 0 ? numberToCents(cells[value] ?? '') : null
+      // Valor sem sinal, com a letra de débito ou crédito em outra coluna.
+      const side = /^(d|deb|debito|saida|c|cred|credito|entrada)$/.exec(fold(cells[kind] ?? ''))?.[1]
+      if (amount !== null && amount > 0 && side && /^(d|s)/.test(side)) amount = -amount
       if (amount === null && credit >= 0 && cells[credit]) amount = Math.abs(numberToCents(cells[credit]) ?? 0) || null
       if (amount === null && debit >= 0 && cells[debit]) amount = -Math.abs(numberToCents(cells[debit]) ?? 0) || null
       if (!on || !amount || Math.abs(amount) > MAX_AMOUNT_CENTS) return []
-      const description = clean(cells[label] ?? '') || 'Lançamento do extrato'
+      const description = describe(cells) || 'Lançamento do extrato'
       return [{ key: rowKey(seen, '', on, amount, description), occurred_on: on, amount_cents: amount, description }]
     })
     if (rows.length > 0) return rows
   }
-  throw new AppError('validation', 'Não encontrei as colunas de data e valor neste arquivo.')
+  throw new AppError('validation', 'Não encontrei as colunas de data e valor neste arquivo. Baixe o extrato em OFX ou em outro CSV.')
 }
 
 export function parseStatement(text: string): StatementRow[] {
@@ -137,11 +159,11 @@ export function parseStatement(text: string): StatementRow[] {
 
 const GUESSES: Array<[RegExp, Category]> = [
   [/mercado|supermerc|padaria|restaur|lanch|ifood|pizza|acougue|hortifruti|cafe/, 'alimentação'],
-  [/uber|99 ?(app|pop|taxi)|posto|combust|gasolina|estaciona|metro|onibus|pedagio/, 'transporte'],
-  [/aluguel|condominio|energia|enel|cemig|copel|light|agua|sabesp|internet|vivo|claro|tim\b|gas\b/, 'moradia'],
+  [/\buber\b|99 ?(app|pop|taxi)|\bposto\b|combust|gasolina|estaciona|\bmetro\b|onibus|pedagio/, 'transporte'],
+  [/aluguel|condominio|energia|\benel\b|cemig|copel|\blight\b|\bagua\b|sabesp|internet|\bvivo\b|\bclaro\b|\btim\b|\bgas\b/, 'moradia'],
   [/farmacia|drogaria|drogasil|droga raia|hospital|clinica|laborat|dentista|unimed/, 'saúde'],
-  [/netflix|spotify|cinema|steam|playstation|xbox|disney|show|ingresso/, 'lazer'],
-  [/escola|faculdade|curso|udemy|alura|livraria/, 'educação'],
+  [/netflix|spotify|cinema|\bsteam|playstation|xbox|disney|\bshow\b|ingresso/, 'lazer'],
+  [/escola|faculdade|\bcurso|udemy|\balura\b|livraria/, 'educação'],
   [/renner|riachuelo|c&a|zara|calcado|roupa|vestuario/, 'vestuário'],
 ]
 export function guessCategory(description: string, income: boolean): Category {

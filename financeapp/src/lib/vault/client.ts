@@ -74,6 +74,27 @@ const snapshot = () => vault?.getState() ?? INITIAL
 
 export const useVaultState = (): VaultState<VaultData> => useSyncExternalStore(subscribe, snapshot, () => INITIAL)
 
+// Tela de entrada ----------------------------------------------------------------------
+let heldGate: VaultStatus | null = null
+
+/**
+ * Mantém a tela de entrada atual mesmo depois que o cofre abrir por baixo dela.
+ * Serve para a pessoa terminar o que começou (ex.: guardar o código de
+ * recuperação). Devolve a função que libera a tela.
+ */
+export function holdGate(): () => void {
+  heldGate = snapshot().status
+  emit()
+  return () => {
+    heldGate = null
+    emit()
+  }
+}
+
+/** Estado que decide qual tela de entrada mostrar. */
+export const useGateStatus = (): VaultStatus =>
+  useSyncExternalStore(subscribe, () => heldGate ?? snapshot().status, () => INITIAL.status)
+
 /** Pede ao navegador para não apagar os dados quando faltar espaço. */
 export async function requestPersistence(): Promise<boolean> {
   try {

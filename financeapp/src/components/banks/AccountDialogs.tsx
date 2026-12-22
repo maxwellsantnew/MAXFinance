@@ -1,10 +1,11 @@
 import { useEffect, useId, useState } from 'react'
+import { Archive, ArchiveRestore, Trash2 } from 'lucide-react'
 import Field from '@/components/ui/Field'
 import Modal from '@/components/ui/Modal'
 import { AppError, errorMessage } from '@/lib/errors'
 import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, INSTITUTIONS, type AccountType } from '@/lib/categories'
 import { formatDateBR, todayLocal } from '@/lib/dates'
-import { formatBRL, formatCentsForInput, parseBRL } from '@/lib/money'
+import { formatCentsForInput, parseBRL } from '@/lib/money'
 import { useAdjustBalance, useCreateAccount, useMoney, useUpdateAccount } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Account } from '@/lib/types'
@@ -16,7 +17,15 @@ function issuesToFields(issues: Array<{ path: PropertyKey[]; message: string }>)
   return out
 }
 
-export function AccountForm({ open, onClose, editing }: { open: boolean; onClose: () => void; editing?: Account | null }) {
+interface AccountFormProps {
+  open: boolean
+  onClose: () => void
+  editing?: Account | null
+  onArchive?: (a: Account) => void
+  onDelete?: (a: Account) => void
+}
+
+export function AccountForm({ open, onClose, editing, onArchive, onDelete }: AccountFormProps) {
   const ids = useId()
   const id = (n: string) => `${ids}-${n}`
   const toast = useUI((s) => s.toast)
@@ -79,24 +88,28 @@ export function AccountForm({ open, onClose, editing }: { open: boolean; onClose
       onClose={onClose}
       title={editing ? 'Editar conta' : 'Nova conta'}
       footer={
-        <button type="button" className="btn-primary w-full py-3" onClick={submit} disabled={create.isPending || update.isPending}>
-          {editing ? 'Salvar' : 'Cadastrar conta'}
-        </button>
+        <div className="space-y-2">
+          <button type="button" className="btn-primary w-full" onClick={submit} disabled={create.isPending || update.isPending}>
+            {editing ? 'Salvar alterações' : 'Cadastrar conta'}
+          </button>
+          {editing && onArchive && onDelete && (
+            <div className="grid grid-cols-2 gap-2">
+              <button type="button" className="btn-ghost tight flex items-center justify-center gap-2" onClick={() => onArchive(editing)}>
+                {editing.archived ? <ArchiveRestore size={16} aria-hidden /> : <Archive size={16} aria-hidden />} {editing.archived ? 'Reativar' : 'Arquivar'}
+              </button>
+              <button type="button" className="btn-ghost tight is-danger flex items-center justify-center gap-2" onClick={() => onDelete(editing)}>
+                <Trash2 size={16} aria-hidden /> Excluir
+              </button>
+            </div>
+          )}
+        </div>
       }
     >
       <fieldset>
-        <legend className="field-label">Instituição</legend>
-        <div className="grid grid-cols-3 sm:grid-cols-4 gap-2">
+        <legend className="field-label">Onde fica o dinheiro</legend>
+        <div className="flex flex-wrap gap-2">
           {Object.entries(INSTITUTIONS).map(([key, info]) => (
-            <button key={key} type="button" aria-pressed={institution === key} onClick={() => pickInstitution(key)}
-              className="py-2 rounded-xl text-center text-xs min-h-[52px]"
-              style={{
-                background: institution === key ? 'var(--accent-solid)' : 'var(--bg-card2)',
-                border: `1px solid ${institution === key ? 'var(--accent-solid)' : 'var(--border)'}`,
-                color: institution === key ? 'var(--on-accent)' : 'var(--text-secondary)',
-              }}>
-              <span aria-hidden className="block">{info.icon}</span>{info.label}
-            </button>
+            <button key={key} type="button" className="chip" aria-pressed={institution === key} onClick={() => pickInstitution(key)}>{info.label}</button>
           ))}
         </div>
       </fieldset>
@@ -109,19 +122,19 @@ export function AccountForm({ open, onClose, editing }: { open: boolean; onClose
         </select>
       </Field>
       {!editing && (
-        <div className="grid grid-cols-2 gap-3">
-          <Field label="Saldo" htmlFor={id('balance')} error={errors.opening_balance_cents} hint="Pode ser negativo">
+        <div className="pair-grid">
+          <Field label="Quanto tem hoje" htmlFor={id('balance')} error={errors.opening_balance_cents} hint="Pode ser negativo">
             <input id={id('balance')} className="fin-input" inputMode="decimal" placeholder="0,00" value={balance}
               onChange={(e) => setBalance(e.target.value.replace(/[^0-9,.-]/g, ''))} aria-invalid={!!errors.opening_balance_cents || undefined} />
           </Field>
-          <Field label="Saldo em" htmlFor={id('date')} error={errors.opening_date}>
+          <Field label="Saldo do dia" htmlFor={id('date')} error={errors.opening_date}>
             <input id={id('date')} type="date" className="fin-input" value={date} onChange={(e) => setDate(e.target.value)} />
           </Field>
         </div>
       )}
       {!editing && (
         <p className="field-hint">
-          Informe o saldo no início do dia escolhido. Depois disso, o saldo é calculado pelos lançamentos.
+          Use o saldo do começo do dia escolhido. Daí em diante, o app calcula o saldo pelos seus lançamentos.
         </p>
       )}
     </Modal>
@@ -157,7 +170,7 @@ export function AdjustBalanceDialog({ account, onClose }: { account: Account | n
     }
     try {
       const res = await adjust.mutateAsync({ id: account.id, input: check.data })
-      toast(res.adjusted ? `Ajuste de ${formatBRL(res.diff_cents, { signed: true })} lançado.` : 'O saldo já estava certo.')
+      toast(res.adjusted ? `Saldo ajustado. Diferença de ${money(res.diff_cents, { signed: true })}.` : 'O saldo já estava certo.')
       onClose()
     } catch (e) {
       toast(errorMessage(e), 'error')
@@ -168,14 +181,14 @@ export function AdjustBalanceDialog({ account, onClose }: { account: Account | n
     <Modal
       open
       onClose={onClose}
-      title={`Ajustar saldo · ${account.name}`}
-      footer={<button type="button" className="btn-primary w-full py-3" onClick={submit} disabled={adjust.isPending}>Lançar ajuste</button>}
+      title={`Ajustar saldo de ${account.name}`}
+      footer={<button type="button" className="btn-primary w-full" onClick={submit} disabled={adjust.isPending}>Ajustar saldo</button>}
     >
       <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-        Saldo calculado hoje: <strong>{money(account.balance_cents)}</strong>. Informe o saldo real (como aparece no app do
-        banco) e lançamos a diferença como &quot;Ajuste de saldo&quot;.
+        O app calcula <strong>{money(account.balance_cents)}</strong> hoje. Digite o saldo que aparece no app do banco. A
+        diferença entra na lista como “Ajuste de saldo” e não conta como gasto.
       </p>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="pair-grid">
         <Field label="Saldo correto" htmlFor={`${ids}-v`} error={error ?? undefined}>
           <input id={`${ids}-v`} className="fin-input" inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value.replace(/[^0-9,.-]/g, ''))} />
         </Field>
