@@ -1,6 +1,6 @@
 /**
  * Estado de INTERFACE apenas (avisos, modais abertos). Os dados financeiros vêm
- * do servidor via React Query e nunca são guardados no localStorage.
+ * do cofre criptografado (src/lib/queries.ts) e nunca são guardados no localStorage.
  */
 import { create } from 'zustand'
 

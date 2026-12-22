@@ -1,11 +1,11 @@
 import { useEffect, useId, useState } from 'react'
 import Field from '@/components/ui/Field'
 import Modal from '@/components/ui/Modal'
-import { ApiError, errorMessage } from '@/lib/api/client'
+import { AppError, errorMessage } from '@/lib/errors'
 import { ACCOUNT_TYPE_LABELS, ACCOUNT_TYPES, INSTITUTIONS, type AccountType } from '@/lib/categories'
 import { formatDateBR, todayLocal } from '@/lib/dates'
 import { formatBRL, formatCentsForInput, parseBRL } from '@/lib/money'
-import { useApiMutation } from '@/lib/queries'
+import { useAdjustBalance, useCreateAccount, useMoney, useUpdateAccount } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Account } from '@/lib/types'
 import { accountCreateSchema, balanceAdjustmentSchema } from '@/lib/validation'
@@ -20,8 +20,8 @@ export function AccountForm({ open, onClose, editing }: { open: boolean; onClose
   const ids = useId()
   const id = (n: string) => `${ids}-${n}`
   const toast = useUI((s) => s.toast)
-  const create = useApiMutation<Record<string, unknown>>('POST', () => '/api/accounts')
-  const update = useApiMutation<{ id: string; body: Record<string, unknown> }>('PATCH', (v) => `/api/accounts/${v.id}`)
+  const create = useCreateAccount()
+  const update = useUpdateAccount()
 
   const [institution, setInstitution] = useState('outros')
   const [name, setName] = useState('')
@@ -51,7 +51,7 @@ export function AccountForm({ open, onClose, editing }: { open: boolean; onClose
   const submit = async () => {
     try {
       if (editing) {
-        await update.mutateAsync({ id: editing.id, body: { name: name.trim(), institution, type } })
+        await update.mutateAsync({ id: editing.id, input: { name: name.trim(), institution, type } })
         toast('Conta atualizada.')
       } else {
         const cents = balance.trim() === '' ? 0 : parseBRL(balance)
@@ -68,7 +68,7 @@ export function AccountForm({ open, onClose, editing }: { open: boolean; onClose
       }
       onClose()
     } catch (e) {
-      if (e instanceof ApiError && e.fields) setErrors(e.fields)
+      if (e instanceof AppError && e.fields) setErrors(e.fields)
       toast(errorMessage(e), 'error')
     }
   }
@@ -91,9 +91,9 @@ export function AccountForm({ open, onClose, editing }: { open: boolean; onClose
             <button key={key} type="button" aria-pressed={institution === key} onClick={() => pickInstitution(key)}
               className="py-2 rounded-xl text-center text-xs min-h-[52px]"
               style={{
-                background: institution === key ? 'var(--accent)' : 'var(--bg-card2)',
-                border: `1px solid ${institution === key ? 'var(--accent)' : 'var(--border)'}`,
-                color: institution === key ? 'white' : 'var(--text-secondary)',
+                background: institution === key ? 'var(--accent-solid)' : 'var(--bg-card2)',
+                border: `1px solid ${institution === key ? 'var(--accent-solid)' : 'var(--border)'}`,
+                color: institution === key ? 'var(--on-accent)' : 'var(--text-secondary)',
               }}>
               <span aria-hidden className="block">{info.icon}</span>{info.label}
             </button>
@@ -132,9 +132,8 @@ export function AccountForm({ open, onClose, editing }: { open: boolean; onClose
 export function AdjustBalanceDialog({ account, onClose }: { account: Account | null; onClose: () => void }) {
   const ids = useId()
   const toast = useUI((s) => s.toast)
-  const adjust = useApiMutation<{ id: string; body: Record<string, unknown> }, { adjusted: boolean; diff_cents: number }>(
-    'POST', (v) => `/api/accounts/${v.id}/adjust`,
-  )
+  const adjust = useAdjustBalance()
+  const money = useMoney()
   const [value, setValue] = useState('')
   const [date, setDate] = useState(todayLocal())
   const [error, setError] = useState<string | null>(null)
@@ -157,7 +156,7 @@ export function AdjustBalanceDialog({ account, onClose }: { account: Account | n
       return
     }
     try {
-      const res = await adjust.mutateAsync({ id: account.id, body: check.data })
+      const res = await adjust.mutateAsync({ id: account.id, input: check.data })
       toast(res.adjusted ? `Ajuste de ${formatBRL(res.diff_cents, { signed: true })} lançado.` : 'O saldo já estava certo.')
       onClose()
     } catch (e) {
@@ -173,7 +172,7 @@ export function AdjustBalanceDialog({ account, onClose }: { account: Account | n
       footer={<button type="button" className="btn-primary w-full py-3" onClick={submit} disabled={adjust.isPending}>Lançar ajuste</button>}
     >
       <p className="text-sm" style={{ color: 'var(--text-secondary)' }}>
-        Saldo calculado hoje: <strong>{formatBRL(account.balance_cents)}</strong>. Informe o saldo real (como aparece no app do
+        Saldo calculado hoje: <strong>{money(account.balance_cents)}</strong>. Informe o saldo real (como aparece no app do
         banco) e lançamos a diferença como &quot;Ajuste de saldo&quot;.
       </p>
       <div className="grid grid-cols-2 gap-3">

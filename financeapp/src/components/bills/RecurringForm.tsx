@@ -2,11 +2,13 @@ import { useEffect, useId, useState } from 'react'
 import Field from '@/components/ui/Field'
 import Modal from '@/components/ui/Modal'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
-import { ApiError, errorMessage } from '@/lib/api/client'
+import { AppError, errorMessage } from '@/lib/errors'
 import { BILL_CATEGORIES, CATEGORY_COLORS, CATEGORY_ICONS, EXPENSE_CATEGORIES } from '@/lib/categories'
 import { addMonths, monthLabel, type MonthKey } from '@/lib/dates'
 import { formatCentsForInput, parseBRL } from '@/lib/money'
-import { qk, useAccounts, useApiMutation } from '@/lib/queries'
+import {
+  useAccounts, useCreateBill, useCreateIncome, useDeleteBill, useDeleteIncome, useUpdateBill, useUpdateIncome,
+} from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { RecurringBill, RecurringIncome } from '@/lib/types'
 import { recurringBillCreateSchema, recurringIncomeCreateSchema } from '@/lib/validation'
@@ -27,14 +29,11 @@ export default function RecurringForm(props: Props) {
   const id = (n: string) => `${ids}-${n}`
   const accounts = useAccounts()
   const toast = useUI((s) => s.toast)
-  const base = kind === 'bill' ? '/api/recurring-bills' : '/api/recurring-incomes'
-  const listKey = kind === 'bill' ? qk.recurringBills : qk.recurringIncomes
-
-  const create = useApiMutation<Record<string, unknown>>('POST', () => base, [listKey])
-  const update = useApiMutation<{ id: string; body: Record<string, unknown> }>(
-    'PATCH', (v) => `${base}/${v.id}?a_partir_de=${month}`, [listKey],
-  )
-  const remove = useApiMutation<{ id: string }>('DELETE', (v) => `${base}/${v.id}`, [listKey])
+  const actions = {
+    bill: { create: useCreateBill(), update: useUpdateBill(), remove: useDeleteBill() },
+    income: { create: useCreateIncome(), update: useUpdateIncome(), remove: useDeleteIncome() },
+  }
+  const { create, update, remove } = actions[kind]
 
   const [name, setName] = useState('')
   const [amount, setAmount] = useState('')
@@ -75,12 +74,12 @@ export default function RecurringForm(props: Props) {
       return
     }
     try {
-      if (editing) await update.mutateAsync({ id: editing.id, body })
+      if (editing) await update.mutateAsync({ id: editing.id, input: body, from: month })
       else await create.mutateAsync({ ...body, start_month: month })
       toast(editing ? `Alterações valem a partir de ${monthLabel(month, 'long')}.` : 'Cadastrado. Ele vai aparecer todo mês.')
       onClose()
     } catch (e) {
-      if (e instanceof ApiError && e.fields) setErrors(e.fields)
+      if (e instanceof AppError && e.fields) setErrors(e.fields)
       toast(errorMessage(e), 'error')
     }
   }
@@ -91,7 +90,7 @@ export default function RecurringForm(props: Props) {
     try {
       // Encerra depois do mês anterior: some deste mês em diante (se ainda pendente).
       const end = addMonths(month, -1) >= editing.start_month ? addMonths(month, -1) : editing.start_month
-      await update.mutateAsync({ id: editing.id, body: { end_month: end } })
+      await update.mutateAsync({ id: editing.id, input: { end_month: end }, from: month })
       toast(`Encerrada. Não aparece mais a partir de ${monthLabel(addMonths(end, 1), 'long')}.`)
       onClose()
     } catch (e) {
@@ -103,7 +102,7 @@ export default function RecurringForm(props: Props) {
     if (!editing) return
     setConfirm(null)
     try {
-      await remove.mutateAsync({ id: editing.id })
+      await remove.mutateAsync(editing.id)
       toast('Excluída. Os pagamentos já lançados continuam no histórico.')
       onClose()
     } catch (e) {
@@ -128,7 +127,7 @@ export default function RecurringForm(props: Props) {
             {editing && (
               <div className="grid grid-cols-2 gap-2">
                 <button type="button" className="btn-ghost" onClick={() => setConfirm('end')}>Encerrar</button>
-                <button type="button" className="btn-ghost" style={{ color: '#f87171' }} onClick={() => setConfirm('delete')}>Excluir</button>
+                <button type="button" className="btn-ghost" style={{ color: 'var(--negative)' }} onClick={() => setConfirm('delete')}>Excluir</button>
               </div>
             )}
           </div>
@@ -165,7 +164,7 @@ export default function RecurringForm(props: Props) {
                   style={{
                     background: category === c ? CATEGORY_COLORS[c] + '33' : 'var(--bg-card2)',
                     border: `1px solid ${category === c ? CATEGORY_COLORS[c] : 'var(--border)'}`,
-                    color: category === c ? CATEGORY_COLORS[c] : 'var(--text-secondary)',
+                    color: category === c ? 'var(--text-primary)' : 'var(--text-secondary)',
                   }}>
                   <span aria-hidden>{CATEGORY_ICONS[c]}</span><span>{c}</span>
                 </button>

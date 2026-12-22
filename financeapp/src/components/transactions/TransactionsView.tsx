@@ -2,11 +2,10 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import { ChevronLeft, ChevronRight, Plus, Search, Trash2 } from 'lucide-react'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
 import { useSelectedMonth } from '@/hooks/useSelectedMonth'
-import { errorMessage } from '@/lib/api/client'
+import { errorMessage } from '@/lib/errors'
 import { CATEGORY_COLORS, CATEGORY_ICONS, EXPENSE_CATEGORIES, PAYMENT_METHOD_LABELS } from '@/lib/categories'
 import { formatDateBR, monthLabel } from '@/lib/dates'
-import { formatBRL } from '@/lib/money'
-import { isPendingTransaction, useAccounts, useCards, useDeleteTransaction, useMonth, useTransactions } from '@/lib/queries'
+import { useAccounts, useCards, useDeleteTransaction, useMoney, useMonth, useTransactions } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Transaction } from '@/lib/types'
 import TransactionForm from './TransactionForm'
@@ -44,6 +43,7 @@ export default function TransactionsView() {
   const accounts = useAccounts()
   const cards = useCards()
   const remove = useDeleteTransaction()
+  const money = useMoney()
 
   const names = useMemo(() => {
     const map = new Map<string, string>()
@@ -91,18 +91,18 @@ export default function TransactionsView() {
       <div className="grid grid-cols-2 gap-3">
         <div className="glass rounded-2xl p-3 text-center">
           <p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Entradas do mês</p>
-          <p className="font-bold text-green-400" style={{ fontFamily: 'var(--font-display)' }}>
-            {s ? formatBRL(s.income_cents) : '—'}
+          <p className="font-bold text-positive" style={{ fontFamily: 'var(--font-display)' }}>
+            {s ? money(s.income_cents) : '—'}
           </p>
         </div>
         <div className="glass rounded-2xl p-3 text-center">
           <p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Gastos do mês</p>
-          <p className="font-bold text-red-400" style={{ fontFamily: 'var(--font-display)' }}>
-            {s ? formatBRL(s.expense_cents + s.card_spending_cents) : '—'}
+          <p className="font-bold text-negative" style={{ fontFamily: 'var(--font-display)' }}>
+            {s ? money(s.expense_cents + s.card_spending_cents) : '—'}
           </p>
           {s && s.card_spending_cents > 0 && (
             <p className="text-[11px] mt-0.5" style={{ color: 'var(--text-muted)' }}>
-              {formatBRL(s.card_spending_cents)} no cartão
+              {money(s.card_spending_cents)} no cartão
             </p>
           )}
         </div>
@@ -143,11 +143,8 @@ export default function TransactionsView() {
         ))}
       </div>
 
-      <ul className="space-y-2" aria-busy={list.isFetching}>
-        {list.isLoading && <li className="shimmer rounded-xl h-16" aria-label="Carregando" />}
-        {list.isError && (
-          <li role="alert" className="text-sm text-center py-6 text-red-400">Não foi possível carregar os lançamentos.</li>
-        )}
+      <ul className="space-y-2">
+        {list.isPending && <li className="shimmer rounded-xl h-16" aria-label="Carregando" />}
         {list.data?.items.length === 0 && (
           <li className="text-center py-12">
             <div className="text-4xl mb-3" aria-hidden>📭</div>
@@ -159,15 +156,13 @@ export default function TransactionsView() {
         )}
         {list.data?.items.map((t) => {
           const sign = t.type === 'income' ? '+' : t.type === 'expense' ? '-' : ''
-          const color = t.type === 'income' ? 'text-green-400' : t.type === 'expense' ? 'text-red-400' : 'text-sky-400'
-          const queued = isPendingTransaction(t)
-          const pending = queued || t.id.startsWith('temp-')
+          const color = t.type === 'income' ? 'text-positive' : t.type === 'expense' ? 'text-negative' : 'text-info'
           return (
-            <li key={t.id} className="glass rounded-xl p-3 flex items-center gap-3" style={{ opacity: pending ? 0.6 : 1 }}>
+            <li key={t.id} className="glass rounded-xl p-3 flex items-center gap-3">
               <button
                 type="button"
                 className="flex items-center gap-3 flex-1 min-w-0 text-left"
-                onClick={() => !pending && setEditing(t)}
+                onClick={() => setEditing(t)}
                 aria-label={`Editar ${t.description}`}
               >
                 <span className="w-9 h-9 rounded-xl flex items-center justify-center text-lg flex-shrink-0" style={{ background: CATEGORY_COLORS[t.category] + '22' }} aria-hidden>
@@ -180,19 +175,13 @@ export default function TransactionsView() {
                     {t.payment_method && t.type === 'expense' && !t.card_id ? ` · ${PAYMENT_METHOD_LABELS[t.payment_method]}` : ''}
                     {t.invoice_month && t.type === 'expense' ? ` · fatura ${monthLabel(t.invoice_month, 'short')}` : ''}
                   </span>
-                  {queued && (
-                    <span className="block text-xs" style={{ color: 'var(--text-secondary)' }}>
-                      Aguardando internet para enviar
-                    </span>
-                  )}
                 </span>
-                <span className={`font-bold text-sm flex-shrink-0 whitespace-nowrap ${color}`}>{sign}{formatBRL(t.amount_cents)}</span>
+                <span className={`font-bold text-sm flex-shrink-0 whitespace-nowrap ${color}`}>{sign}{money(t.amount_cents)}</span>
               </button>
               <button
                 type="button"
                 className="icon-btn icon-btn-sm"
                 onClick={() => setToDelete(t)}
-                disabled={pending}
                 aria-label={`Excluir ${t.description}`}
               >
                 <Trash2 size={14} aria-hidden />
@@ -222,7 +211,7 @@ export default function TransactionsView() {
         message={
           toDelete?.bill_occurrence_id
             ? `"${toDelete.description}" é o pagamento de uma conta fixa. Ao excluir, a conta volta para pendente.`
-            : `"${toDelete?.description}" de ${toDelete ? formatBRL(toDelete.amount_cents) : ''} será excluído. Os saldos serão recalculados.`
+            : `"${toDelete?.description}" de ${toDelete ? money(toDelete.amount_cents) : ''} será excluído. Os saldos serão recalculados.`
         }
         confirmLabel="Excluir"
         danger

@@ -22,7 +22,7 @@ function TrendTooltip({ active, payload, label }: { active?: boolean; payload?: 
 
 export default function Analytics() {
   const [month] = useSelectedMonth()
-  const { data, isLoading, isError } = useAnalytics(month)
+  const { data, isPending } = useAnalytics(month)
 
   const trend = (data?.trend ?? []).map((t) => ({ month: monthLabel(t.month, 'short'), receitas: t.income_cents, gastos: t.expense_cents }))
   const total = (data?.byCategory ?? []).reduce((a, c) => a + c.cents, 0)
@@ -39,8 +39,7 @@ export default function Analytics() {
         <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Onde seu dinheiro foi em {monthLabel(month, 'long')}</p>
       </div>
 
-      {isLoading && <div className="shimmer rounded-2xl h-48" aria-label="Carregando" />}
-      {isError && <p role="alert" className="text-sm text-red-400">Não foi possível carregar os gráficos.</p>}
+      {isPending && <div className="shimmer rounded-2xl h-48" aria-label="Carregando" />}
 
       {empty && (
         <div className="text-center py-16">
@@ -58,16 +57,16 @@ export default function Analytics() {
             <ResponsiveContainer width="100%" height={190}>
               <AreaChart data={trend}>
                 <defs>
-                  <linearGradient id="g-income" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#10b981" stopOpacity={0.3} /><stop offset="95%" stopColor="#10b981" stopOpacity={0} /></linearGradient>
-                  <linearGradient id="g-expense" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} /><stop offset="95%" stopColor="#ef4444" stopOpacity={0} /></linearGradient>
+                  <linearGradient id="g-income" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--positive)" stopOpacity={0.3} /><stop offset="95%" stopColor="var(--positive)" stopOpacity={0} /></linearGradient>
+                  <linearGradient id="g-expense" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="var(--negative)" stopOpacity={0.3} /><stop offset="95%" stopColor="var(--negative)" stopOpacity={0} /></linearGradient>
                 </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
                 <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} />
                 <YAxis tick={axisTick} axisLine={false} tickLine={false} tickFormatter={formatBRLCompact} width={72} />
                 <Tooltip content={<TrendTooltip />} />
                 <Legend formatter={(v) => <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{v}</span>} />
-                <Area type="monotone" dataKey="receitas" name="Entradas" stroke="#10b981" strokeWidth={2} fill="url(#g-income)" />
-                <Area type="monotone" dataKey="gastos" name="Gastos" stroke="#ef4444" strokeWidth={2} fill="url(#g-expense)" />
+                <Area type="monotone" dataKey="receitas" name="Entradas" stroke="var(--positive)" strokeWidth={2} fill="url(#g-income)" />
+                <Area type="monotone" dataKey="gastos" name="Gastos" stroke="var(--negative)" strokeWidth={2} fill="url(#g-expense)" />
               </AreaChart>
             </ResponsiveContainer>
           </section>
@@ -101,7 +100,7 @@ export default function Analytics() {
               </ul>
               <div className="mt-3 pt-3 flex justify-between" style={{ borderTop: '1px solid var(--border)' }}>
                 <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Total gasto no mês</span>
-                <span className="font-bold text-red-400">{formatBRL(total)}</span>
+                <span className="font-bold text-negative">{formatBRL(total)}</span>
               </div>
             </section>
           )}
@@ -111,11 +110,11 @@ export default function Analytics() {
               <h2 id="diario" className="text-sm font-bold mb-4" style={{ fontFamily: 'var(--font-display)', color: 'var(--text-secondary)' }}>📅 Gastos por dia</h2>
               <ResponsiveContainer width="100%" height={160}>
                 <BarChart data={daily} barCategoryGap="30%">
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                   <XAxis dataKey="day" tick={axisTick} axisLine={false} tickLine={false} />
                   <YAxis tick={axisTick} axisLine={false} tickLine={false} tickFormatter={formatBRLCompact} width={72} />
                   <Tooltip formatter={(v: number) => formatBRL(v)} labelFormatter={(l) => `Dia ${l}`} contentStyle={tooltipStyle} />
-                  <Bar dataKey="value" name="Gasto" radius={[6, 6, 0, 0]} fill="#3b82f6" />
+                  <Bar dataKey="value" name="Gasto" radius={[6, 6, 0, 0]} fill="var(--accent)" />
                 </BarChart>
               </ResponsiveContainer>
             </section>
@@ -143,13 +142,13 @@ export default function Analytics() {
             <h2 id="comparativo" className="text-sm font-bold mb-4" style={{ fontFamily: 'var(--font-display)', color: 'var(--text-secondary)' }}>📊 Comparativo mensal</h2>
             <ResponsiveContainer width="100%" height={170}>
               <BarChart data={trend} barCategoryGap="25%">
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
+                <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" vertical={false} />
                 <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} />
                 <YAxis tick={axisTick} axisLine={false} tickLine={false} tickFormatter={formatBRLCompact} width={72} />
                 <Tooltip content={<TrendTooltip />} />
                 <Legend formatter={(v) => <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{v}</span>} />
-                <Bar dataKey="receitas" name="Entradas" radius={[4, 4, 0, 0]} fill="#10b981" />
-                <Bar dataKey="gastos" name="Gastos" radius={[4, 4, 0, 0]} fill="#ef4444" />
+                <Bar dataKey="receitas" name="Entradas" radius={[4, 4, 0, 0]} fill="var(--positive)" />
+                <Bar dataKey="gastos" name="Gastos" radius={[4, 4, 0, 0]} fill="var(--negative)" />
               </BarChart>
             </ResponsiveContainer>
           </section>

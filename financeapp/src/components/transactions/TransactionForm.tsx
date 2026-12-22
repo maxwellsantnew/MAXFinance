@@ -2,14 +2,14 @@ import { useEffect, useId, useMemo, useState } from 'react'
 import Field from '@/components/ui/Field'
 import Modal from '@/components/ui/Modal'
 import SourceSelect, { type Source } from '@/components/ui/SourceSelect'
-import { errorMessage, ApiError } from '@/lib/api/client'
+import { AppError, errorMessage } from '@/lib/errors'
 import {
   CATEGORY_COLORS, CATEGORY_ICONS, EXPENSE_CATEGORIES, INCOME_CATEGORIES, PAYMENT_METHOD_LABELS,
   PAYMENT_METHODS, type PaymentMethod,
 } from '@/lib/categories'
 import { monthKey, monthLabel, monthStart, todayLocal, type MonthKey } from '@/lib/dates'
-import { formatBRL, formatCentsForInput, parseBRL } from '@/lib/money'
-import { isPendingTransaction, useAccounts, useCards, useCreateTransaction, useUpdateTransaction } from '@/lib/queries'
+import { formatCentsForInput, parseBRL } from '@/lib/money'
+import { useAccounts, useCards, useCreateTransaction, useMoney, useUpdateTransaction } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Transaction, TransactionType } from '@/lib/types'
 import { transactionCreateSchema, type TransactionCreateInput } from '@/lib/validation'
@@ -70,6 +70,7 @@ export default function TransactionForm({ open, onClose, month, editing }: Props
   const cards = useCards()
   const create = useCreateTransaction()
   const update = useUpdateTransaction()
+  const money = useMoney()
   const toast = useUI((s) => s.toast)
 
   const blank = (): FormState => ({
@@ -111,7 +112,7 @@ export default function TransactionForm({ open, onClose, month, editing }: Props
   const categories = form.type === 'income' ? INCOME_CATEGORIES : EXPENSE_CATEGORIES
   const usesCard = form.source?.kind === 'card'
   const busy = create.isPending || update.isPending
-  const noAccounts = accounts.isSuccess && accounts.data.filter((a) => !a.archived).length === 0
+  const noAccounts = accounts.data?.filter((a) => !a.archived).length === 0
 
   const submit = async () => {
     const cents = parseBRL(form.amount)
@@ -142,19 +143,11 @@ export default function TransactionForm({ open, onClose, month, editing }: Props
     setErrors({})
     try {
       if (editing) await update.mutateAsync({ id: editing.id, input: result.data })
-      else {
-        // Fecha na hora (atualização otimista); erros voltam como aviso.
-        onClose()
-        const created = await create.mutateAsync(result.data)
-        if (isPendingTransaction(created)) {
-          toast('Sem internet: o lançamento fica salvo no aparelho e é enviado quando a conexão voltar.', 'info')
-          return
-        }
-      }
+      else await create.mutateAsync(result.data)
       toast(editing ? 'Lançamento atualizado.' : 'Lançamento registrado.')
-      if (editing) onClose()
+      onClose()
     } catch (e) {
-      if (e instanceof ApiError && e.fields) setErrors(e.fields)
+      if (e instanceof AppError && e.fields) setErrors(e.fields)
       toast(errorMessage(e), 'error')
     }
   }
@@ -171,7 +164,7 @@ export default function TransactionForm({ open, onClose, month, editing }: Props
       }
     >
       {noAccounts && (
-        <p role="alert" className="text-sm rounded-xl p-3" style={{ background: 'rgba(245,158,11,0.1)', color: '#fbbf24' }}>
+        <p role="alert" className="text-sm rounded-xl p-3" style={{ background: 'var(--warning-soft)', color: 'var(--warning)' }}>
           Cadastre uma conta em Bancos antes de lançar gastos.
         </p>
       )}
@@ -243,7 +236,7 @@ export default function TransactionForm({ open, onClose, month, editing }: Props
               <select id={id('invoice')} className="fin-select" value={form.invoice_month} onChange={(e) => set('invoice_month', e.target.value)}>
                 {invoiceOptions.map((i) => (
                   <option key={i.invoice_month} value={i.invoice_month}>
-                    {monthLabel(i.invoice_month)} · {i.status} · falta {formatBRL(i.remaining_cents)}
+                    {monthLabel(i.invoice_month)} · {i.status} · falta {money(i.remaining_cents)}
                   </option>
                 ))}
               </select>
@@ -290,7 +283,7 @@ export default function TransactionForm({ open, onClose, month, editing }: Props
                 style={{
                   background: form.category === c ? CATEGORY_COLORS[c] + '33' : 'var(--bg-card2)',
                   border: `1px solid ${form.category === c ? CATEGORY_COLORS[c] : 'var(--border)'}`,
-                  color: form.category === c ? CATEGORY_COLORS[c] : 'var(--text-secondary)',
+                  color: form.category === c ? 'var(--text-primary)' : 'var(--text-secondary)',
                 }}
               >
                 <span className="text-base" aria-hidden>{CATEGORY_ICONS[c]}</span>

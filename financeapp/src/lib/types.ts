@@ -1,15 +1,6 @@
 import type { AccountType, Category, PaymentMethod } from './categories'
 import type { ISODate, MonthKey } from './dates'
 
-export interface Profile {
-  user_id: string
-  display_name: string | null
-  terms_version: string | null
-  accepted_terms_at: string | null
-  ai_consent_at: string | null
-  legacy_imported_at: string | null
-}
-
 export interface Account {
   id: string
   name: string
@@ -49,6 +40,10 @@ export interface Transaction {
   income_occurrence_id: string | null
   payment_method: PaymentMethod | null
   created_at: string
+  installment_group: string | null
+  installment_number: number | null
+  installment_total: number | null
+  debt_id: string | null
 }
 
 export interface RecurringBill {
@@ -99,13 +94,6 @@ export interface IncomeOccurrence {
   status: IncomeStatus
   received_transaction_id: string | null
   income: Pick<RecurringIncome, 'name' | 'account_id'>
-}
-
-export interface SessionInfo {
-  user: { id: string; email: string | null }
-  profile: Profile | null
-  mfa: { enabled: boolean; factorId: string | null }
-  termsUpToDate: boolean
 }
 
 export interface TransactionPage {

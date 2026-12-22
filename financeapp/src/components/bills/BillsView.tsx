@@ -1,11 +1,10 @@
 import { useState } from 'react'
 import { Check, PencilLine, Plus, RotateCcw, SkipForward } from 'lucide-react'
 import { useSelectedMonth } from '@/hooks/useSelectedMonth'
-import { errorMessage } from '@/lib/api/client'
+import { errorMessage } from '@/lib/errors'
 import { CATEGORY_COLORS, CATEGORY_ICONS } from '@/lib/categories'
 import { formatDateBR, formatDayMonth, monthLabel, todayLocal } from '@/lib/dates'
-import { formatBRL } from '@/lib/money'
-import { useBillAction, useIncomeAction, useMonth, useRecurringBills, useRecurringIncomes } from '@/lib/queries'
+import { useBillAction, useIncomeAction, useMoney, useMonth, useRecurringBills, useRecurringIncomes } from '@/lib/queries'
 import { billDisplayStatus, type BillDisplayStatus } from '@/lib/recurrence'
 import { useUI } from '@/lib/store'
 import type { BillOccurrence, IncomeOccurrence, RecurringBill, RecurringIncome } from '@/lib/types'
@@ -13,11 +12,11 @@ import RecurringForm from './RecurringForm'
 import SettleDialog, { type SettleTarget } from './SettleDialog'
 
 const STATUS_TEXT: Record<BillDisplayStatus, { label: string; color: string }> = {
-  atrasada: { label: '🔴 Atrasada · venceu', color: '#f87171' },
-  vence_hoje: { label: '🟠 Vence hoje', color: '#fb923c' },
-  vence_em_breve: { label: '🟡 Vence em breve ·', color: '#fbbf24' },
+  atrasada: { label: '🔴 Atrasada · venceu', color: 'var(--negative)' },
+  vence_hoje: { label: '🟠 Vence hoje', color: 'var(--warning)' },
+  vence_em_breve: { label: '🟡 Vence em breve ·', color: 'var(--warning)' },
   pendente: { label: '🟢 Vence', color: 'var(--text-muted)' },
-  paga: { label: 'Paga', color: '#34d399' },
+  paga: { label: 'Paga', color: 'var(--positive)' },
   pulada: { label: 'Pulada este mês', color: 'var(--text-muted)' },
 }
 
@@ -27,8 +26,9 @@ export default function BillsView() {
   const overview = useMonth(month)
   const recurringBills = useRecurringBills()
   const recurringIncomes = useRecurringIncomes()
-  const billAction = useBillAction(month)
-  const incomeAction = useIncomeAction(month)
+  const billAction = useBillAction()
+  const money = useMoney()
+  const incomeAction = useIncomeAction()
   const toast = useUI((s) => s.toast)
 
   const [settle, setSettle] = useState<SettleTarget | null>(null)
@@ -74,7 +74,7 @@ export default function BillsView() {
         </span>
         <span className="flex-1 min-w-0">
           <span className={`block text-sm font-medium truncate ${b.status === 'paid' ? 'line-through opacity-70' : ''}`}>{b.bill.name}</span>
-          <span className="block font-bold text-sm whitespace-nowrap" style={{ color: status === 'atrasada' ? '#f87171' : undefined }}>{formatBRL(b.amount_cents)}</span>
+          <span className="block font-bold text-sm whitespace-nowrap" style={{ color: status === 'atrasada' ? 'var(--negative)' : undefined }}>{money(b.amount_cents)}</span>
           <span className="block text-xs" style={{ color: info.color }}>
             {info.label} {status !== 'paga' && status !== 'pulada' && status !== 'vence_hoje' ? formatDayMonth(b.due_on) : ''}
             {b.month !== month ? ` (${monthLabel(b.month, 'short')})` : ''}
@@ -123,18 +123,18 @@ export default function BillsView() {
 
       <section className="glass rounded-2xl p-4" aria-label="Resumo das contas">
         <div className="grid grid-cols-3 gap-3 text-center">
-          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Total</p><p className="font-bold text-sm sm:text-base whitespace-nowrap">{formatBRL(total)}</p></div>
-          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Pendente</p><p className="font-bold text-sm sm:text-base whitespace-nowrap text-yellow-400">{formatBRL(total - totalPaid)}</p></div>
-          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Pago</p><p className="font-bold text-sm sm:text-base whitespace-nowrap text-green-400">{formatBRL(totalPaid)}</p></div>
+          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Total</p><p className="font-bold text-sm sm:text-base whitespace-nowrap">{money(total)}</p></div>
+          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Pendente</p><p className="font-bold text-sm sm:text-base whitespace-nowrap text-warning">{money(total - totalPaid)}</p></div>
+          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Pago</p><p className="font-bold text-sm sm:text-base whitespace-nowrap text-positive">{money(totalPaid)}</p></div>
         </div>
-        {total > 0 && <div className="mt-3 progress-bar"><div className="progress-fill" style={{ width: `${(totalPaid / total) * 100}%`, background: 'linear-gradient(90deg, #3b82f6, #10b981)' }} /></div>}
+        {total > 0 && <div className="mt-3 progress-bar"><div className="progress-fill" style={{ width: `${(totalPaid / total) * 100}%`, background: 'var(--accent)' }} /></div>}
       </section>
 
-      {overview.isLoading && <div className="shimmer rounded-xl h-16" aria-label="Carregando" />}
+      {overview.isPending && <div className="shimmer rounded-xl h-16" aria-label="Carregando" />}
 
       {olderOverdue.length > 0 && (
         <section className="space-y-2" aria-labelledby="atrasadas">
-          <h2 id="atrasadas" className="section-title" style={{ color: '#f87171' }}>Atrasadas de meses anteriores</h2>
+          <h2 id="atrasadas" className="section-title" style={{ color: 'var(--negative)' }}>Atrasadas de meses anteriores</h2>
           <ul className="space-y-2">{olderOverdue.map(billRow)}</ul>
         </section>
       )}
@@ -177,8 +177,8 @@ export default function BillsView() {
             <li key={i.id} className="glass rounded-xl p-3 flex items-center gap-3">
               <span className="flex-1 min-w-0">
                 <span className="block text-sm font-medium truncate">{i.income.name}</span>
-                <span className="block font-bold text-sm whitespace-nowrap text-green-400">{formatBRL(i.amount_cents)}</span>
-                <span className="block text-xs" style={{ color: i.status === 'received' ? '#34d399' : 'var(--text-muted)' }}>
+                <span className="block font-bold text-sm whitespace-nowrap text-positive">{money(i.amount_cents)}</span>
+                <span className="block text-xs" style={{ color: i.status === 'received' ? 'var(--positive)' : 'var(--text-muted)' }}>
                   {i.status === 'received' ? 'Recebida' : i.status === 'skipped' ? 'Pulada este mês' : `Previsto para ${formatDateBR(i.expected_on)}`}
                 </span>
               </span>

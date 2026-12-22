@@ -1,11 +1,12 @@
 import { useState } from 'react'
 import { Archive, ArchiveRestore, CreditCard as CardIcon, PencilLine, Plus, Receipt, Scale, Trash2 } from 'lucide-react'
 import ConfirmDialog from '@/components/ui/ConfirmDialog'
-import { errorMessage } from '@/lib/api/client'
+import { errorMessage } from '@/lib/errors'
 import { ACCOUNT_TYPE_LABELS, institutionIcon } from '@/lib/categories'
 import { formatDateBR } from '@/lib/dates'
-import { formatBRL } from '@/lib/money'
-import { useAccounts, useApiMutation, useCards, type CardWithInvoices } from '@/lib/queries'
+import {
+  useAccounts, useCards, useDeleteAccount, useDeleteCard, useMoney, useUpdateAccount, useUpdateCard, type CardWithInvoices,
+} from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { Account } from '@/lib/types'
 import { AccountForm, AdjustBalanceDialog } from './AccountDialogs'
@@ -25,10 +26,11 @@ export default function BanksView() {
   const [toDelete, setToDelete] = useState<Pending>(null)
   const [showArchived, setShowArchived] = useState(false)
 
-  const patchAccount = useApiMutation<{ id: string; body: Record<string, unknown> }>('PATCH', (v) => `/api/accounts/${v.id}`)
-  const patchCard = useApiMutation<{ id: string; body: Record<string, unknown> }>('PATCH', (v) => `/api/cards/${v.id}`)
-  const deleteAccount = useApiMutation<{ id: string }>('DELETE', (v) => `/api/accounts/${v.id}`)
-  const deleteCard = useApiMutation<{ id: string }>('DELETE', (v) => `/api/cards/${v.id}`)
+  const money = useMoney()
+  const patchAccount = useUpdateAccount()
+  const patchCard = useUpdateCard()
+  const deleteAccount = useDeleteAccount()
+  const deleteCard = useDeleteCard()
 
   const active = (accounts.data ?? []).filter((a) => !a.archived)
   const archived = (accounts.data ?? []).filter((a) => a.archived)
@@ -50,7 +52,7 @@ export default function BanksView() {
     const target = toDelete
     setToDelete(null)
     await run(
-      () => (target.kind === 'account' ? deleteAccount : deleteCard).mutateAsync({ id: target.id }),
+      () => (target.kind === 'account' ? deleteAccount : deleteCard).mutateAsync(target.id),
       `${target.kind === 'account' ? 'Conta' : 'Cartão'} excluído(a).`,
     )
   }
@@ -65,7 +67,7 @@ export default function BanksView() {
           <span className="block font-semibold text-sm truncate">{a.name}</span>
           <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{ACCOUNT_TYPE_LABELS[a.type]} · desde {formatDateBR(a.opening_date)}</span>
         </span>
-        <span className={`font-bold whitespace-nowrap ${a.balance_cents >= 0 ? 'text-green-400' : 'text-red-400'}`}>{formatBRL(a.balance_cents)}</span>
+        <span className={`font-bold whitespace-nowrap ${a.balance_cents >= 0 ? 'text-positive' : 'text-negative'}`}>{money(a.balance_cents)}</span>
       </div>
       <div className="flex gap-2 mt-3 justify-end">
         {!a.archived && (
@@ -77,7 +79,7 @@ export default function BanksView() {
           <PencilLine size={14} aria-hidden />
         </button>
         <button type="button" className="icon-btn icon-btn-sm"
-          onClick={() => run(() => patchAccount.mutateAsync({ id: a.id, body: { archived: !a.archived } }), a.archived ? 'Conta reativada.' : 'Conta arquivada.')}
+          onClick={() => run(() => patchAccount.mutateAsync({ id: a.id, input: { archived: !a.archived } }), a.archived ? 'Conta reativada.' : 'Conta arquivada.')}
           aria-label={a.archived ? `Reativar ${a.name}` : `Arquivar ${a.name}`}>
           {a.archived ? <ArchiveRestore size={14} aria-hidden /> : <Archive size={14} aria-hidden />}
         </button>
@@ -100,9 +102,9 @@ export default function BanksView() {
           <button key={t} type="button" role="tab" aria-selected={tab === t} onClick={() => setTab(t)}
             className="flex-1 py-2.5 rounded-xl text-sm font-semibold min-h-[44px]"
             style={{
-              background: tab === t ? 'var(--accent)' : 'var(--bg-card2)',
-              color: tab === t ? 'white' : 'var(--text-secondary)',
-              border: `1px solid ${tab === t ? 'var(--accent)' : 'var(--border)'}`,
+              background: tab === t ? 'var(--accent-solid)' : 'var(--bg-card2)',
+              color: tab === t ? 'var(--on-accent)' : 'var(--text-secondary)',
+              border: `1px solid ${tab === t ? 'var(--accent-solid)' : 'var(--border)'}`,
             }}>
             {t === 'accounts' ? '🏦 Contas' : '💳 Cartões'}
           </button>
@@ -113,9 +115,9 @@ export default function BanksView() {
         <section className="space-y-3" role="tabpanel" aria-label="Contas">
           <div className="glass rounded-2xl p-4 flex justify-between items-center">
             <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Total em contas hoje</span>
-            <span className={`font-bold text-xl ${totalBalance >= 0 ? 'text-green-400' : 'text-red-400'}`} style={{ fontFamily: 'var(--font-display)' }}>{formatBRL(totalBalance)}</span>
+            <span className={`font-bold text-xl ${totalBalance >= 0 ? 'text-positive' : 'text-negative'}`} style={{ fontFamily: 'var(--font-display)' }}>{money(totalBalance)}</span>
           </div>
-          {accounts.isLoading && <div className="shimmer rounded-2xl h-20" aria-label="Carregando" />}
+          {accounts.isPending && <div className="shimmer rounded-2xl h-20" aria-label="Carregando" />}
           <ul className="space-y-3">{active.map(accountCard)}</ul>
           <button type="button" className="w-full py-3 rounded-2xl flex items-center justify-center gap-2 text-sm font-medium min-h-[48px]"
             style={{ background: 'var(--bg-card2)', border: '1px dashed var(--border-light)', color: 'var(--text-secondary)' }}
@@ -135,7 +137,7 @@ export default function BanksView() {
 
       {tab === 'cards' && (
         <section className="space-y-3" role="tabpanel" aria-label="Cartões">
-          {cards.isLoading && <div className="shimmer rounded-2xl h-20" aria-label="Carregando" />}
+          {cards.isPending && <div className="shimmer rounded-2xl h-20" aria-label="Carregando" />}
           <ul className="space-y-3">
             {activeCards.map((card) => {
               const used = card.limit_cents - card.available_cents
@@ -152,21 +154,21 @@ export default function BanksView() {
                     <button type="button" className="icon-btn icon-btn-sm" onClick={() => setCardForm({ open: true, editing: card })} aria-label={`Editar ${card.name}`}><PencilLine size={14} aria-hidden /></button>
                   </div>
                   <div className="grid grid-cols-3 gap-2 text-center">
-                    <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Fatura aberta</p><p className="text-sm font-semibold">{formatBRL(card.open_invoice?.total_cents ?? 0)}</p></div>
-                    <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Usado</p><p className="text-sm font-semibold text-red-400">{formatBRL(Math.max(0, used))}</p></div>
-                    <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Disponível</p><p className="text-sm font-semibold text-green-400">{formatBRL(card.available_cents)}</p></div>
+                    <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Fatura aberta</p><p className="text-sm font-semibold">{money(card.open_invoice?.total_cents ?? 0)}</p></div>
+                    <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Usado</p><p className="text-sm font-semibold text-negative">{money(Math.max(0, used))}</p></div>
+                    <div><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Disponível</p><p className="text-sm font-semibold text-positive">{money(card.available_cents)}</p></div>
                   </div>
                   <div className="progress-bar" role="progressbar" aria-label="Limite usado" aria-valuenow={Math.round(pct)} aria-valuemin={0} aria-valuemax={100}>
-                    <div className="progress-fill" style={{ width: `${pct}%`, background: pct > 80 ? 'linear-gradient(90deg, #f59e0b, #ef4444)' : 'linear-gradient(90deg, #3b82f6, #10b981)' }} />
+                    <div className="progress-fill" style={{ width: `${pct}%`, background: pct > 80 ? 'var(--negative)' : 'var(--accent)' }} />
                   </div>
                   {pendingInvoice && (
                     <p className="text-xs" style={{ color: INVOICE_STATUS[pendingInvoice.status].color }}>
-                      Fatura {INVOICE_STATUS[pendingInvoice.status].label.toLowerCase()}: falta pagar {formatBRL(pendingInvoice.remaining_cents)} (vence {formatDateBR(pendingInvoice.due_on)})
+                      Fatura {INVOICE_STATUS[pendingInvoice.status].label.toLowerCase()}: falta pagar {money(pendingInvoice.remaining_cents)} (vence {formatDateBR(pendingInvoice.due_on)})
                     </p>
                   )}
                   <div className="flex gap-2 justify-end">
                     <button type="button" className="chip flex items-center gap-1" onClick={() => setInvoicesOf(card)}><Receipt size={12} aria-hidden /> Faturas</button>
-                    <button type="button" className="icon-btn icon-btn-sm" onClick={() => run(() => patchCard.mutateAsync({ id: card.id, body: { archived: true } }), 'Cartão arquivado.')} aria-label={`Arquivar ${card.name}`}><Archive size={14} aria-hidden /></button>
+                    <button type="button" className="icon-btn icon-btn-sm" onClick={() => run(() => patchCard.mutateAsync({ id: card.id, input: { archived: true } }), 'Cartão arquivado.')} aria-label={`Arquivar ${card.name}`}><Archive size={14} aria-hidden /></button>
                     <button type="button" className="icon-btn icon-btn-sm icon-btn-danger" onClick={() => setToDelete({ kind: 'card', id: card.id, name: card.name })} aria-label={`Excluir ${card.name}`}><Trash2 size={14} aria-hidden /></button>
                   </div>
                 </li>
@@ -183,7 +185,7 @@ export default function BanksView() {
               {(cards.data ?? []).filter((c) => c.archived).map((c) => (
                 <li key={c.id} className="flex items-center justify-between text-sm opacity-80">
                   <span>💳 {c.name} (arquivado)</span>
-                  <button type="button" className="chip" onClick={() => run(() => patchCard.mutateAsync({ id: c.id, body: { archived: false } }), 'Cartão reativado.')}>Reativar</button>
+                  <button type="button" className="chip" onClick={() => run(() => patchCard.mutateAsync({ id: c.id, input: { archived: false } }), 'Cartão reativado.')}>Reativar</button>
                 </li>
               ))}
             </ul>

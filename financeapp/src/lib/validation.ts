@@ -1,6 +1,6 @@
 /**
- * Esquemas zod usados no cliente (formulários) E no servidor (API).
- * O servidor sempre valida de novo: nada que vem do navegador é confiável.
+ * Esquemas zod dos formulários. O motor (src/lib/engine) valida de novo antes de
+ * gravar, então nenhuma tela consegue salvar um dado inválido.
  */
 import { z } from 'zod'
 import {
@@ -190,29 +190,77 @@ export const receiveIncomeSchema = z.object({
   amount_cents: amountCentsSchema.optional(),
 })
 
-// Autenticação e perfil ------------------------------------------------------------
-export const emailSchema = z.email('E-mail inválido').max(254)
+// Compras parceladas ---------------------------------------------------------------
+export const MAX_INSTALLMENTS = 99
 
-export const passwordSchema = z
-  .string()
-  .min(8, 'A senha precisa ter pelo menos 8 caracteres')
-  .max(72, 'A senha pode ter no máximo 72 caracteres')
-  .refine((p) => /[A-Za-z]/.test(p) && /\d/.test(p), 'Use letras e números na senha')
+export const installmentCreateSchema = z
+  .object({
+    card_id: idSchema,
+    description: descriptionSchema.min(1, 'Informe uma descrição'),
+    category: z.enum(EXPENSE_CATEGORIES, 'Escolha uma categoria'),
+    /** Valor TOTAL da compra, com juros se houver. */
+    total_cents: amountCentsSchema,
+    installments: z.number('Informe as parcelas').int().min(2, 'Use 2 parcelas ou mais').max(MAX_INSTALLMENTS, `No máximo ${MAX_INSTALLMENTS} parcelas`),
+    /** Primeira parcela a lançar; maior que 1 em compras já em andamento. */
+    first_number: z.number().int().min(1).default(1),
+    /** Data da compra ou, em compra já em andamento, um dia dentro da fatura da próxima parcela. */
+    occurred_on: isoDateSchema,
+  })
+  .refine((v) => v.first_number <= v.installments, { path: ['first_number'], message: 'A parcela atual não pode passar do total' })
+export type InstallmentCreateInput = z.input<typeof installmentCreateSchema>
 
-export const loginSchema = z.object({
-  email: emailSchema,
-  password: z.string().min(1, 'Informe a senha').max(72),
+export const installmentUpdateSchema = z.object({
+  description: descriptionSchema.min(1, 'Informe uma descrição').optional(),
+  category: z.enum(EXPENSE_CATEGORIES).optional(),
 })
 
-export const signupSchema = z.object({
+// Dívidas --------------------------------------------------------------------------
+export const DEBT_KINDS = ['emprestimo', 'financiamento', 'cartao', 'crediario', 'pessoa', 'outros'] as const
+
+export const debtCreateSchema = z.object({
   name: nameSchema,
-  email: emailSchema,
-  password: passwordSchema,
-  acceptTerms: z.literal(true, 'Você precisa aceitar os Termos e a Política de Privacidade'),
+  kind: z.enum(DEBT_KINDS),
+  balance_cents: z.number('Informe quanto falta pagar').int().positive('Informe quanto falta pagar').max(100 * MAX_AMOUNT_CENTS, 'Valor fora do limite'),
+  /** Juros ao mês em centésimos de por cento (2,5% = 250). */
+  monthly_rate_bp: z.number('Informe os juros').int().min(0, 'Juros inválidos').max(10_000, 'Juros de no máximo 100% ao mês'),
+  payment_cents: amountCentsSchema,
+  due_day: dayOfMonthSchema,
+  account_id: optionalId,
+  start_month: monthKeySchema,
+})
+export const debtUpdateSchema = debtCreateSchema.partial().extend({
+  balance_cents: z.number().int().min(0).max(100 * MAX_AMOUNT_CENTS).optional(),
+  archived: z.boolean().optional(),
+})
+export const debtPaymentSchema = z.object({
+  /** Parcela de qual mês. Ignorado na amortização extra. */
+  month: monthKeySchema,
+  /** Pagamento a mais, fora da parcela: vai inteiro para o saldo devedor. */
+  extra: z.boolean().default(false),
+  paid_on: isoDateSchema,
+  account_id: idSchema,
+  amount_cents: amountCentsSchema.optional(),
 })
 
+// Metas e limites --------------------------------------------------------------------
+export const goalCreateSchema = z.object({
+  name: nameSchema,
+  icon: z.string().max(8).default('🎯'),
+  target_cents: amountCentsSchema,
+  deadline: monthKeySchema.nullable().optional(),
+  monthly_cents: z.number().int().min(0, 'Valor inválido').max(MAX_AMOUNT_CENTS).default(0),
+  account_id: optionalId,
+})
+export const goalUpdateSchema = goalCreateSchema.partial().extend({ archived: z.boolean().optional() })
+export const goalEntrySchema = z.object({
+  amount_cents: z.number('Informe um valor').int().min(-MAX_AMOUNT_CENTS).max(MAX_AMOUNT_CENTS).refine((n) => n !== 0, 'Informe um valor'),
+  occurred_on: isoDateSchema,
+})
+
+/** `null` tira o limite da categoria. */
+export const limitSchema = z.object({ category: z.enum(EXPENSE_CATEGORIES), amount_cents: amountCentsSchema.nullable() })
+
+// Perfil -----------------------------------------------------------------------------
 export const profileUpdateSchema = z.object({
-  display_name: nameSchema.optional(),
+  display_name: z.string().trim().max(60, 'Use no máximo 60 caracteres'),
 })
-
-export const totpCodeSchema = z.string().regex(/^\d{6}$/, 'O código tem 6 números')

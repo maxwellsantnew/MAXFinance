@@ -1,20 +1,20 @@
 import { useEffect, useId, useState } from 'react'
 import Field from '@/components/ui/Field'
 import Modal from '@/components/ui/Modal'
-import { ApiError, errorMessage } from '@/lib/api/client'
+import { AppError, errorMessage } from '@/lib/errors'
 import { CATEGORY_ICONS } from '@/lib/categories'
 import { formatDateBR, formatDayMonth, monthLabel, todayLocal } from '@/lib/dates'
 import type { InvoiceStatus, InvoiceSummary } from '@/lib/invoice'
-import { formatBRL, formatCentsForInput, parseBRL } from '@/lib/money'
-import { useAccounts, useApiMutation, useTransactions, type CardWithInvoices } from '@/lib/queries'
+import { formatCentsForInput, parseBRL } from '@/lib/money'
+import { useAccounts, useCreateCard, useMoney, usePayInvoice, useTransactions, useUpdateCard, type CardWithInvoices } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import { cardCreateSchema, invoicePaymentSchema } from '@/lib/validation'
 
 export const INVOICE_STATUS: Record<InvoiceStatus, { label: string; color: string }> = {
-  aberta: { label: 'Aberta', color: '#60a5fa' },
-  fechada: { label: 'Fechada', color: '#fbbf24' },
-  vencida: { label: 'Vencida', color: '#f87171' },
-  paga: { label: 'Paga', color: '#34d399' },
+  aberta: { label: 'Aberta', color: 'var(--accent)' },
+  fechada: { label: 'Fechada', color: 'var(--warning)' },
+  vencida: { label: 'Vencida', color: 'var(--negative)' },
+  paga: { label: 'Paga', color: 'var(--positive)' },
 }
 
 export function CardForm({ open, onClose, editing }: { open: boolean; onClose: () => void; editing?: CardWithInvoices | null }) {
@@ -22,8 +22,8 @@ export function CardForm({ open, onClose, editing }: { open: boolean; onClose: (
   const id = (n: string) => `${ids}-${n}`
   const toast = useUI((s) => s.toast)
   const accounts = useAccounts()
-  const create = useApiMutation<Record<string, unknown>>('POST', () => '/api/cards')
-  const update = useApiMutation<{ id: string; body: Record<string, unknown> }>('PATCH', (v) => `/api/cards/${v.id}`)
+  const create = useCreateCard()
+  const update = useUpdateCard()
   const [name, setName] = useState('')
   const [limit, setLimit] = useState('')
   const [closing, setClosing] = useState('3')
@@ -56,12 +56,12 @@ export function CardForm({ open, onClose, editing }: { open: boolean; onClose: (
       return
     }
     try {
-      if (editing) await update.mutateAsync({ id: editing.id, body: check.data })
+      if (editing) await update.mutateAsync({ id: editing.id, input: check.data })
       else await create.mutateAsync(check.data)
       toast(editing ? 'Cartão atualizado.' : 'Cartão cadastrado.')
       onClose()
     } catch (e) {
-      if (e instanceof ApiError && e.fields) setErrors(e.fields)
+      if (e instanceof AppError && e.fields) setErrors(e.fields)
       toast(errorMessage(e), 'error')
     }
   }
@@ -104,7 +104,8 @@ export function InvoicesDialog({ card, onClose }: { card: CardWithInvoices | nul
   const [amount, setAmount] = useState('')
   const [date, setDate] = useState(todayLocal())
   const [error, setError] = useState<string | null>(null)
-  const pay = useApiMutation<{ body: Record<string, unknown> }>('POST', () => `/api/cards/${card?.id}/pay`)
+  const pay = usePayInvoice()
+  const money = useMoney()
 
   useEffect(() => {
     if (!card) return
@@ -120,7 +121,7 @@ export function InvoicesDialog({ card, onClose }: { card: CardWithInvoices | nul
     setError(null)
   }, [selected, card, accounts.data])
 
-  const purchases = useTransactions({ mes: selected?.invoice_month ?? '2000-01', fatura: selected?.invoice_month, card_id: card?.id, page: 1 }, !!selected && !!card)
+  const purchases = useTransactions({ mes: selected?.invoice_month ?? '2000-01', fatura: selected?.invoice_month, card_id: card?.id, page: 1 })
 
   if (!card) return null
 
@@ -132,7 +133,7 @@ export function InvoicesDialog({ card, onClose }: { card: CardWithInvoices | nul
       return
     }
     try {
-      await pay.mutateAsync({ body: check.data })
+      await pay.mutateAsync({ id: card.id, input: check.data })
       toast('Pagamento da fatura lançado.')
       setPaying(false)
     } catch (e) {
@@ -143,8 +144,8 @@ export function InvoicesDialog({ card, onClose }: { card: CardWithInvoices | nul
   return (
     <Modal open onClose={onClose} title={`Faturas · ${card.name}`}>
       <div className="grid grid-cols-2 gap-3 text-center">
-        <div className="glass rounded-xl p-3"><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Limite</p><p className="font-semibold">{formatBRL(card.limit_cents)}</p></div>
-        <div className="glass rounded-xl p-3"><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Disponível</p><p className="font-semibold text-green-400">{formatBRL(card.available_cents)}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Limite</p><p className="font-semibold">{money(card.limit_cents)}</p></div>
+        <div className="glass rounded-xl p-3"><p className="text-xs" style={{ color: 'var(--text-muted)' }}>Disponível</p><p className="font-semibold text-positive">{money(card.available_cents)}</p></div>
       </div>
 
       <div className="flex gap-2 overflow-x-auto pb-1" role="tablist" aria-label="Faturas">
@@ -165,11 +166,11 @@ export function InvoicesDialog({ card, onClose }: { card: CardWithInvoices | nul
           <p className="text-xs" style={{ color: 'var(--text-muted)' }}>
             Fecha {formatDateBR(selected.closing_on)} · vence {formatDateBR(selected.due_on)}
           </p>
-          <div className="flex justify-between text-sm"><span>Compras</span><span>{formatBRL(selected.charges_cents)}</span></div>
-          {selected.credits_cents > 0 && <div className="flex justify-between text-sm"><span>Estornos</span><span>-{formatBRL(selected.credits_cents)}</span></div>}
-          {selected.payments_cents > 0 && <div className="flex justify-between text-sm"><span>Pago</span><span className="text-green-400">-{formatBRL(selected.payments_cents)}</span></div>}
+          <div className="flex justify-between text-sm"><span>Compras</span><span>{money(selected.charges_cents)}</span></div>
+          {selected.credits_cents > 0 && <div className="flex justify-between text-sm"><span>Estornos</span><span>-{money(selected.credits_cents)}</span></div>}
+          {selected.payments_cents > 0 && <div className="flex justify-between text-sm"><span>Pago</span><span className="text-positive">-{money(selected.payments_cents)}</span></div>}
           <div className="flex justify-between font-bold" style={{ borderTop: '1px solid var(--border)', paddingTop: 8 }}>
-            <span>Falta pagar</span><span>{formatBRL(selected.remaining_cents)}</span>
+            <span>Falta pagar</span><span>{money(selected.remaining_cents)}</span>
           </div>
           {selected.remaining_cents > 0 && !paying && (
             <button type="button" className="btn-primary w-full mt-2" onClick={() => setPaying(true)}>Pagar fatura</button>
@@ -204,7 +205,7 @@ export function InvoicesDialog({ card, onClose }: { card: CardWithInvoices | nul
             {purchases.data?.items.map((t) => (
               <li key={t.id} className="flex items-center justify-between text-sm py-1">
                 <span className="truncate"><span aria-hidden>{CATEGORY_ICONS[t.category]}</span> {formatDayMonth(t.occurred_on)} · {t.description}</span>
-                <span className={t.type === 'expense' ? 'text-red-400' : 'text-green-400'}>{t.type === 'expense' ? '' : '-'}{formatBRL(t.amount_cents)}</span>
+                <span className={t.type === 'expense' ? 'text-negative' : 'text-positive'}>{t.type === 'expense' ? '' : '-'}{money(t.amount_cents)}</span>
               </li>
             ))}
           </ul>

@@ -1,16 +1,15 @@
-import { DM_Sans, Syne } from 'next/font/google'
+import { Bricolage_Grotesque, DM_Sans } from 'next/font/google'
 
-// Fontes auto-hospedadas: o next/font baixa os arquivos no build e serve do
-// próprio domínio, então o navegador do usuário não faz requisição ao Google.
-export const syne = Syne({
+// Fontes auto-hospedadas: o next/font baixa os arquivos no build e eles vão
+// junto com o app. Quem usa não faz nenhuma requisição ao Google.
+export const display = Bricolage_Grotesque({
   subsets: ['latin'],
-  weight: ['400', '600', '700', '800'],
+  weight: ['500', '600', '700', '800'],
   display: 'swap',
 })
 
-export const dmSans = DM_Sans({
+export const body = DM_Sans({
   subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700'],
-  style: ['normal', 'italic'],
+  weight: ['400', '500', '600', '700'],
   display: 'swap',
 })

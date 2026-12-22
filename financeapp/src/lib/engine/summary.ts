@@ -1,0 +1,63 @@
+/**
+ * Resumo do mês em texto, feito no próprio aparelho com regras simples.
+ * Substitui o antigo chat com IA, que mandava os dados para fora.
+ */
+import { addMonths, currentMonthKey, daysBetween, monthEnd, monthLabel, todayLocal, type ISODate, type MonthKey } from '../dates'
+import { formatBRL } from '../money'
+import { analytics, monthOverview } from './ledger'
+import { freedomLine, limitUsage } from './planning'
+import type { VaultData } from './schema'
+
+export interface Insight { tone: 'good' | 'warn' | 'info'; text: string }
+
+export function monthInsights(data: VaultData, month: MonthKey, today: ISODate = todayLocal()): Insight[] {
+  const out: Insight[] = []
+  const stats = analytics(data, month)
+  const current = stats.trend[stats.trend.length - 1]
+  const past = stats.trend.slice(0, -1).filter((m) => m.expense_cents > 0).slice(-3)
+  const average = past.length > 0 ? Math.round(past.reduce((a, m) => a + m.expense_cents, 0) / past.length) : null
+  const closed = month < currentMonthKey(new Date(`${today}T12:00:00-03:00`))
+  const { overdue } = monthOverview(data, month, today)
+
+  if (overdue.length > 0) {
+    const sum = overdue.reduce((a, b) => a + b.amount_cents, 0)
+    out.push({
+      tone: 'warn',
+      text: overdue.length === 1
+        ? `A conta "${overdue[0].bill.name}" está atrasada (${formatBRL(sum)}).`
+        : `Há ${overdue.length} contas atrasadas, somando ${formatBRL(sum)}.`,
+    })
+  }
+  for (const limit of limitUsage(data, month).filter((l) => l.status !== 'ok').slice(0, 2)) {
+    out.push(limit.status === 'over'
+      ? { tone: 'warn', text: `O limite de ${limit.category} passou em ${formatBRL(-limit.left_cents)}.` }
+      : { tone: 'warn', text: `Você já usou ${limit.percent}% do limite de ${limit.category}.` })
+  }
+  if (average !== null && current.expense_cents > 0) {
+    const change = Math.round(((current.expense_cents - average) / average) * 100)
+    if (closed && Math.abs(change) >= 5) {
+      out.push({
+        tone: change > 0 ? 'warn' : 'good',
+        text: `Em ${monthLabel(month, 'long')} você gastou ${Math.abs(change)}% ${change > 0 ? 'a mais' : 'a menos'} que a média dos meses anteriores (${formatBRL(average)}).`,
+      })
+    } else if (!closed && current.expense_cents > average) {
+      const left = daysBetween(today, monthEnd(month))
+      out.push({ tone: 'warn', text: `Os gastos já passaram da sua média mensal (${formatBRL(average)})${left > 0 ? `, e faltam ${left} dia(s) para o mês acabar` : ''}.` })
+    }
+  }
+  const [top] = stats.byCategory
+  if (top && current.expense_cents > 0) {
+    out.push({ tone: 'info', text: `O maior gasto foi com ${top.key}: ${formatBRL(top.cents)}, ${Math.round((top.cents / current.expense_cents) * 100)}% do total.` })
+  }
+  if (current.income_cents > 0 && closed) {
+    const kept = current.income_cents - current.expense_cents
+    out.push(kept >= 0
+      ? { tone: 'good', text: `Sobraram ${formatBRL(kept)} do que entrou.` }
+      : { tone: 'warn', text: `Saíram ${formatBRL(-kept)} a mais do que entrou.` })
+  }
+  const next = freedomLine(data, today).events[0]
+  if (!closed && next && next.free_from <= addMonths(month, 2)) {
+    out.push({ tone: 'good', text: `"${next.label}" acaba em ${monthLabel(next.last_month, 'long')}. Depois disso sobram ${formatBRL(next.monthly_cents)} por mês.` })
+  }
+  return out
+}
