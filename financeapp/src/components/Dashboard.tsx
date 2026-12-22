@@ -12,9 +12,9 @@ import TransactionForm from './transactions/TransactionForm'
 
 function Row({ label, value, tone, strong }: { label: string; value: string; tone?: string; strong?: boolean }) {
   return (
-    <div className="flex items-center justify-between py-1">
-      <span className="text-sm" style={{ color: strong ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{label}</span>
-      <span className={`text-sm ${strong ? 'font-bold' : 'font-semibold'} ${tone ?? ''}`}>{value}</span>
+    <div className="flex items-center justify-between gap-3 py-1">
+      <span className="text-sm min-w-0" style={{ color: strong ? 'var(--text-primary)' : 'var(--text-secondary)' }}>{label}</span>
+      <span className={`text-sm whitespace-nowrap flex-shrink-0 ${strong ? 'font-bold' : 'font-semibold'} ${tone ?? ''}`}>{value}</span>
     </div>
   )
 }

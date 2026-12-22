@@ -78,7 +78,7 @@ export default function Analytics() {
               <div className="flex justify-center mb-4" aria-hidden>
                 <ResponsiveContainer width={180} height={180}>
                   <PieChart>
-                    <Pie data={categories} cx="50%" cy="50%" innerRadius={45} outerRadius={80} dataKey="cents" nameKey="key" paddingAngle={2} strokeWidth={0}>
+                    <Pie data={categories} cx="50%" cy="50%" innerRadius={45} outerRadius={80} dataKey="cents" nameKey="key" paddingAngle={2} strokeWidth={0} isAnimationActive={false}>
                       {categories.map((c) => <Cell key={c.key} fill={CATEGORY_COLORS[c.key as Category] ?? '#94a3b8'} />)}
                     </Pie>
                     <Tooltip formatter={(v: number) => formatBRL(v)} contentStyle={tooltipStyle} />

@@ -65,7 +65,7 @@ export default function BanksView() {
           <span className="block font-semibold text-sm truncate">{a.name}</span>
           <span className="block text-xs" style={{ color: 'var(--text-muted)' }}>{ACCOUNT_TYPE_LABELS[a.type]} · desde {formatDateBR(a.opening_date)}</span>
         </span>
-        <span className={`font-bold ${a.balance_cents >= 0 ? 'text-green-400' : 'text-red-400'}`}>{formatBRL(a.balance_cents)}</span>
+        <span className={`font-bold whitespace-nowrap ${a.balance_cents >= 0 ? 'text-green-400' : 'text-red-400'}`}>{formatBRL(a.balance_cents)}</span>
       </div>
       <div className="flex gap-2 mt-3 justify-end">
         {!a.archived && (

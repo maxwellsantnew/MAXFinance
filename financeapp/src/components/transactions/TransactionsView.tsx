@@ -186,7 +186,7 @@ export default function TransactionsView() {
                     </span>
                   )}
                 </span>
-                <span className={`font-bold text-sm flex-shrink-0 ${color}`}>{sign}{formatBRL(t.amount_cents)}</span>
+                <span className={`font-bold text-sm flex-shrink-0 whitespace-nowrap ${color}`}>{sign}{formatBRL(t.amount_cents)}</span>
               </button>
               <button
                 type="button"

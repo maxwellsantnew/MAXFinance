@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { X } from 'lucide-react'
 
 interface ModalProps {
@@ -35,8 +36,9 @@ export default function Modal({ open, onClose, title, children, footer }: ModalP
     }
   }, [open, onClose])
 
-  if (!open) return null
-  return (
+  if (!open || typeof document === 'undefined') return null
+  // Portal no <body>: dentro do <main> (z-index 1) a janela ficava atrás da barra de cima e do menu de baixo.
+  return createPortal(
     <div className="modal-overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
       <div
         ref={panelRef}
@@ -59,6 +61,7 @@ export default function Modal({ open, onClose, title, children, footer }: ModalP
         <div className="modal-sheet-body space-y-4">{children}</div>
         {footer && <div className="modal-sheet-footer">{footer}</div>}
       </div>
-    </div>
+    </div>,
+    document.body,
   )
 }
