@@ -1,0 +1,102 @@
+# Primeiro uso: nome, conta, salário, PIN, código de recuperação, um gasto e uma volta pelas telas.
+appId: com.maxwellsantnew.maxfinance
+---
+- launchApp:
+    clearState: true
+- extendedWaitUntil:
+    visible: Começar
+    timeout: 90000
+- takeScreenshot: 01-boas-vindas
+- tapOn: Começar
+- extendedWaitUntil:
+    visible: Como você se chama.*
+    timeout: 15000
+- tapOn: Seu nome ou apelido.*
+- inputText: Ana
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Onde está seu dinheiro.*
+    timeout: 15000
+- scrollUntilVisible:
+    element: Nome da conta
+- tapOn: Nome da conta
+- inputText: Conta principal
+- scrollUntilVisible:
+    element: Quanto tem nela hoje.*
+- tapOn: Quanto tem nela hoje.*
+- inputText: '1500'
+- takeScreenshot: 02-conta-com-teclado
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Quando entra seu dinheiro.*
+    timeout: 15000
+- tapOn: Quanto você recebe
+- inputText: '3000'
+- tapOn: Dia do mês
+- inputText: '5'
+- takeScreenshot: 03-salario-com-teclado
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: Proteja com um PIN
+    timeout: 15000
+- takeScreenshot: 04-proteger
+- tapOn: Criar PIN.*
+- extendedWaitUntil:
+    visible: Crie seu PIN
+    timeout: 15000
+- runFlow: digitar-pin.yaml
+- tapOn: Continuar
+- extendedWaitUntil:
+    visible: Digite o mesmo PIN de novo
+    timeout: 15000
+- runFlow: digitar-pin.yaml
+- tapOn: Criar PIN
+# O cálculo da chave (Argon2id) é pesado de propósito.
+- extendedWaitUntil:
+    visible: Guarde seu código de recuperação
+    timeout: 60000
+- takeScreenshot: 05-codigo
+- copyTextFrom: 'Código: .*'
+- evalScript: ${output.fim = maestro.copiedText.replace('Código', '').replace(/[^0-9A-Z]/g, '').slice(-4)}
+- scrollUntilVisible:
+    element: Guardei meu código
+- tapOn: Guardei meu código
+- extendedWaitUntil:
+    visible: Digite os 4 últimos caracteres.*
+    timeout: 15000
+- tapOn: Digite os 4 últimos caracteres.*
+- inputText: ${output.fim}
+- pressKey: Enter
+- extendedWaitUntil:
+    visible: .*Ana.*
+    timeout: 30000
+- takeScreenshot: 06-inicio
+- tapOn: Gastos
+- tapOn: Novo.*
+- extendedWaitUntil:
+    visible: Descrição
+    timeout: 15000
+- tapOn: Valor
+- inputText: '12,50'
+- tapOn: Descrição
+- inputText: Padaria
+- takeScreenshot: 07-gasto-com-teclado
+- hideKeyboard
+- scrollUntilVisible:
+    element: .*outros
+- tapOn: .*outros
+- takeScreenshot: 08-gasto-preenchido
+- tapOn: (Registrar|Confirmar) lançamento
+- extendedWaitUntil:
+    visible: Padaria
+    timeout: 15000
+- takeScreenshot: 09-gastos
+- tapOn: Contas
+- takeScreenshot: 10-contas
+- tapOn: Planos
+- takeScreenshot: 11-planos
+- tapOn: Configurações
+- takeScreenshot: 12-configuracoes
+# O botão voltar do Android volta uma tela em vez de fechar o app.
+- back
+- assertVisible: Planos

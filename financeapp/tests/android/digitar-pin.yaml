@@ -1,0 +1,8 @@
+appId: com.maxwellsantnew.maxfinance
+---
+- tapOn: '4'
+- tapOn: '8'
+- tapOn: '2'
+- tapOn: '9'
+- tapOn: '1'
+- tapOn: '5'
