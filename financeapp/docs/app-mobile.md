@@ -124,10 +124,9 @@ Quando valer, estas são as opções para um app sem registro:
 
 Consultado em dezembro de 2026. O Google já mudou detalhes dessa regra, então confira antes de distribuir.
 
-### Google Play (opcional)
+### Google Play
 
-O APK assinado vem junto com um arquivo `.aab`, que é o formato da loja. A conta de desenvolvedor custa US$ 25, uma vez.
-Contas pessoais novas também precisam fazer um teste fechado com outras pessoas antes de publicar. Confira as regras atuais no Play Console.
+O pacote da loja (`.aab`) tem um caminho próprio, com teste em Android virtual. Veja [`play-store.md`](play-store.md).
 
 ## iPhone pelo TestFlight, sem Mac
 

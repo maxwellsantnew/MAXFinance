@@ -19,19 +19,22 @@ ligar_espera() {
 }
 terminar() {
   codigo=$?
-  adb exec-out screencap -p > "$saida/ultima-tela.png" || true
-  adb exec-out uiautomator dump /dev/tty > "$saida/ultima-tela.xml" 2>/dev/null || true
-  adb logcat -d > "$saida/registro-do-sistema.txt" || true
-  adb emu kill >/dev/null 2>&1 || true
+  # Com limite de tempo: sem aparelho, o adb espera para sempre.
+  timeout 20 adb exec-out screencap -p > "$saida/ultima-tela.png" || true
+  timeout 30 adb exec-out uiautomator dump /dev/tty > "$saida/ultima-tela.xml" 2>/dev/null || true
+  timeout 20 adb logcat -d > "$saida/registro-do-sistema.txt" || true
+  [ "$codigo" = 0 ] || tail -5 "$saida/emulador.txt" || true
+  timeout 20 adb emu kill >/dev/null 2>&1 || true
   exit "$codigo"
 }
 trap terminar EXIT
 passo() {
   echo "::group::$1"
-  (cd "$saida" && maestro test --no-ansi --debug-output "$saida/depuracao-$1" --flatten-debug-output "$aqui/$1.yaml")
+  (cd "$saida" && timeout 480 maestro test --no-ansi --debug-output "$saida/depuracao-$1" --flatten-debug-output "$aqui/$1.yaml")
   echo '::endgroup::'
 }
 
+emulator -list-avds | grep -qx teste || { echo '::error::O Android virtual não foi criado.'; exit 1; }
 emulator -avd teste -no-window -no-audio -no-boot-anim -no-snapshot -gpu swiftshader_indirect -camera-back none > "$saida/emulador.txt" 2>&1 &
 ligar_espera
 
