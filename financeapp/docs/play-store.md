@@ -11,7 +11,7 @@ O arquivo [`android-loja.yml`](../../.github/workflows/android-loja.yml) roda a 
 2. **Testa** o conteúdo do pacote em um Android 16 e em um Android 13 virtuais. O roteiro está em
    [`tests/android`](../tests/android): criar PIN, registrar um gasto, fechar à força, errar o PIN, instalar por cima e reiniciar.
    Os dados precisam continuar lá em todos os casos.
-3. **Guarda** tudo em um rascunho de versão, em **Releases**. Rascunho só aparece para quem pode escrever no repositório.
+3. **Guarda** o pacote por 30 dias em **Actions**, **Pacote da Play Store**, **Artifacts**, com o nome `pacote`.
 
 ## Assinar
 

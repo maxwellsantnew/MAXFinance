@@ -147,28 +147,3 @@ jobs:
           name: teste-android-${{ matrix.api }}
           path: resultado
           retention-days: 30
-
-  entregar:
-    name: Guardar em um rascunho de versão
-    # Rascunho: só quem pode escrever no repositório enxerga. Nada fica público.
-    needs: [montar, testar]
-    if: always() && needs.montar.result == 'success'
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    permissions:
-      contents: write
-    steps:
-      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
-        with:
-          path: tudo
-      - name: Criar o rascunho
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TESTES: ${{ needs.testar.result }}
-        run: |
-          for pasta in tudo/teste-android-*; do (cd "$pasta" && zip -qr "../../$(basename "$pasta").zip" .); done
-          gh release create "android-loja-$GITHUB_RUN_NUMBER" --draft --target "$GITHUB_SHA" \
-            --title "Pacote da Play Store, montagem $GITHUB_RUN_NUMBER" \
-            --notes "Pacote sem assinatura. Testes no Android virtual: $TESTES." \
-            tudo/pacote/maxfinance-sem-assinatura.aab tudo/pacote/maxfinance-sem-assinatura.aab.sha256 tudo/pacote/ficha.txt teste-android-*.zip
