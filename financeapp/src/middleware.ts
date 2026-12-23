@@ -3,7 +3,7 @@ import { NextResponse, type NextRequest } from 'next/server'
 import { AUTH_COOKIE_OPTIONS } from '@/lib/supabase/env'
 
 /** Páginas abertas sem login. */
-const PUBLIC_PATHS = new Set(['/login', '/cadastro', '/recuperar-senha', '/privacidade', '/termos', '/offline'])
+const PUBLIC_PATHS = new Set(['/login', '/cadastro', '/recuperar-senha', '/privacidade', '/privacidade-app', '/termos', '/offline'])
 
 /**
  * Protege as telas do app: sem sessão válida, redireciona para /login.
