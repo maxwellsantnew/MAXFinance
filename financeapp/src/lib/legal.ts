@@ -7,6 +7,6 @@ export const TERMS_EFFECTIVE_DATE = '22/12/2026'
  * antes de publicar. Enquanto estiver assim, a linha não aparece na tela.
  */
 export const CONTROLLER = {
-  name: '[PREENCHER: nome completo ou razão social]',
-  contactEmail: '[PREENCHER: e-mail de contato]',
+  name: 'Maxwell Ryan Santana Santos',
+  contactEmail: 'maxellsantusnew@gmail.com',
 }
