@@ -81,22 +81,19 @@ appId: com.maxwellsantnew.maxfinance
 - tapOn: Descrição
 - inputText: Padaria
 - takeScreenshot: 07-gasto-com-teclado
-- hideKeyboard
-- scrollUntilVisible:
-    element: .*outros
-- tapOn: .*outros
-- takeScreenshot: 08-gasto-preenchido
 - tapOn: (Registrar|Confirmar) lançamento
 - extendedWaitUntil:
-    visible: Padaria
+    visible: Padaria.*12,50.*
     timeout: 15000
-- takeScreenshot: 09-gastos
+- takeScreenshot: 08-gastos
 - tapOn: Contas
-- takeScreenshot: 10-contas
+- takeScreenshot: 09-contas
 - tapOn: Planos
-- takeScreenshot: 11-planos
+- takeScreenshot: 10-planos
 - tapOn: Configurações
-- takeScreenshot: 12-configuracoes
+- takeScreenshot: 11-configuracoes
 # O botão voltar do Android volta uma tela em vez de fechar o app.
 - back
-- assertVisible: Planos
+- extendedWaitUntil:
+    visible: Quanto custa, no total.*
+    timeout: 15000

@@ -13,8 +13,10 @@ ligar_espera() {
   timeout 240 adb wait-for-device
   timeout 240 adb shell 'while [ "$(getprop sys.boot_completed)" != 1 ]; do sleep 1; done'
   # O sistema ainda termina de abrir por alguns segundos depois de avisar que ligou.
-  timeout 120 adb shell 'until pm path android >/dev/null 2>&1 && dumpsys window | grep -q mCurrentFocus; do sleep 1; done'
+  timeout 120 adb shell 'until pm path android >/dev/null 2>&1 && dumpsys window 2>/dev/null | grep mCurrentFocus | grep -qv null; do sleep 1; done'
   adb shell 'input keyevent 82; wm dismiss-keyguard' || true
+  # O computador do GitHub é lento para ligar: sem isto, um aviso de "o sistema não responde" cobre o app.
+  adb shell 'settings put global hide_error_dialogs 1; am broadcast -a android.intent.action.CLOSE_SYSTEM_DIALOGS' > /dev/null || true
   adb shell 'settings put global window_animation_scale 0; settings put global transition_animation_scale 0; settings put global animator_duration_scale 0'
 }
 terminar() {

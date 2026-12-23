@@ -13,6 +13,6 @@ appId: com.maxwellsantnew.maxfinance
     timeout: 60000
 - tapOn: Gastos
 - extendedWaitUntil:
-    visible: Padaria
+    visible: Padaria.*12,50.*
     timeout: 15000
-- takeScreenshot: 15-dados-no-lugar
+- takeScreenshot: 14-dados-no-lugar
