@@ -8,6 +8,10 @@ saida="$2"
 app=com.maxwellsantnew.maxfinance
 aqui="$(cd "$(dirname "$0")" && pwd)"
 mkdir -p "$saida"
+# Até o Android 13, a proteção do app impede qualquer captura e não há como liberar: o roteiro é o mesmo, sem as fotos.
+roteiro="$(mktemp -d)"
+cp "$aqui"/*.yaml "$roteiro"
+if [ "${API:-36}" -lt 34 ]; then sed -i '/^- takeScreenshot:/d' "$roteiro"/*.yaml; fi
 
 ligar_espera() {
   timeout 240 adb wait-for-device
@@ -32,7 +36,7 @@ terminar() {
 trap terminar EXIT
 passo() {
   echo "::group::$1"
-  (cd "$saida" && timeout 480 maestro test --no-ansi --debug-output "$saida/depuracao-$1" --flatten-debug-output "$aqui/$1.yaml")
+  (cd "$saida" && timeout 480 maestro test --no-ansi --debug-output "$saida/depuracao-$1" --flatten-debug-output "$roteiro/$1.yaml")
   echo '::endgroup::'
 }
 
