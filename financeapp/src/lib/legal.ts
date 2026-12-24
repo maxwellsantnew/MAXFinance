@@ -4,7 +4,7 @@ export const TERMS_EFFECTIVE_DATE = '22/11/2026'
 
 /** Dados do controlador. Preencha antes de publicar. */
 export const CONTROLLER = {
-  name: '[PREENCHER: nome completo ou razão social do controlador]',
+  name: 'Maxwell Ryan Santana Santos',
   document: '[PREENCHER: CPF ou CNPJ]',
-  contactEmail: '[PREENCHER: e-mail de contato para privacidade]',
+  contactEmail: 'maxellsantusnew@gmail.com',
 }
