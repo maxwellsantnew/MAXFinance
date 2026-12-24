@@ -1,15 +1,18 @@
-import { Bricolage_Grotesque, DM_Sans } from 'next/font/google'
+import localFont from 'next/font/local'
 
-// Fontes auto-hospedadas: o next/font baixa os arquivos no build e eles vão
-// junto com o app. Quem usa não faz nenhuma requisição ao Google.
-export const display = Bricolage_Grotesque({
-  subsets: ['latin'],
-  weight: ['500', '600', '700', '800'],
+// Fontes guardadas no próprio repositório (licença OFL, arquivos em src/fonts).
+// O build não depende mais de baixar nada do Google Fonts, que falhava às vezes,
+// e quem usa o app não faz nenhuma requisição externa.
+export const display = localFont({
+  src: '../fonts/bricolage-grotesque-latin-wght-normal.woff2',
+  weight: '200 800',
   display: 'swap',
+  fallback: ['system-ui', 'sans-serif'],
 })
 
-export const body = DM_Sans({
-  subsets: ['latin'],
-  weight: ['400', '500', '600', '700'],
+export const body = localFont({
+  src: '../fonts/dm-sans-latin-wght-normal.woff2',
+  weight: '100 1000',
   display: 'swap',
+  fallback: ['system-ui', 'sans-serif'],
 })
