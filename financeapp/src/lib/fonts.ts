@@ -1,16 +1,18 @@
-import { DM_Sans, Syne } from 'next/font/google'
+import localFont from 'next/font/local'
 
-// Fontes auto-hospedadas: o next/font baixa os arquivos no build e serve do
-// próprio domínio, então o navegador do usuário não faz requisição ao Google.
-export const syne = Syne({
-  subsets: ['latin'],
-  weight: ['400', '600', '700', '800'],
+// Fontes guardadas no próprio repositório (licença OFL, arquivos em src/fonts).
+// O build não depende mais de baixar nada do Google Fonts, que falhava às vezes,
+// e quem usa o app não faz nenhuma requisição externa.
+export const display = localFont({
+  src: '../fonts/bricolage-grotesque-latin-wght-normal.woff2',
+  weight: '200 800',
   display: 'swap',
+  fallback: ['system-ui', 'sans-serif'],
 })
 
-export const dmSans = DM_Sans({
-  subsets: ['latin'],
-  weight: ['300', '400', '500', '600', '700'],
-  style: ['normal', 'italic'],
+export const body = localFont({
+  src: '../fonts/dm-sans-latin-wght-normal.woff2',
+  weight: '100 1000',
   display: 'swap',
+  fallback: ['system-ui', 'sans-serif'],
 })

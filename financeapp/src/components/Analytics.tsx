@@ -1,158 +1,157 @@
-import {
-  Area, AreaChart, Bar, BarChart, CartesianGrid, Cell, Legend, Pie, PieChart, ResponsiveContainer, Tooltip, XAxis, YAxis,
-} from 'recharts'
-import { useSelectedMonth } from '@/hooks/useSelectedMonth'
-import { CATEGORY_COLORS, CATEGORY_ICONS, PAYMENT_METHOD_COLORS, PAYMENT_METHOD_LABELS, type Category, type PaymentMethod } from '@/lib/categories'
-import { dayOfMonth, monthLabel } from '@/lib/dates'
-import { formatBRL, formatBRLCompact } from '@/lib/money'
-import { useAnalytics } from '@/lib/queries'
+import Link from 'next/link'
+import { Bar, BarChart, CartesianGrid, ResponsiveContainer, Tooltip, XAxis, YAxis } from 'recharts'
+import { BarChart3 } from 'lucide-react'
+import { useMonthHref, useSelectedMonth } from '@/hooks/useSelectedMonth'
+import { CATEGORY_ICONS, PAYMENT_METHOD_LABELS, type Category, type PaymentMethod } from '@/lib/categories'
+import { dateInMonth, daysInMonth, formatLongDate, monthLabel, type MonthKey } from '@/lib/dates'
+import { useAnalytics, useSettings } from '@/lib/queries'
+import { axisText, capitalize } from './plans/logic'
+import { BigMoney, EmptyState, useMoneyText } from './plans/parts'
 
-const tooltipStyle = { background: 'var(--bg-card)', border: '1px solid var(--border)', borderRadius: 10, fontSize: 12 }
-const axisTick = { fontSize: 11, fill: 'var(--text-secondary)' }
+const TICK = { fontSize: 11, fill: 'var(--text-muted)' }
+const CURSOR = { fill: 'var(--bg-card2)' }
 
-function TrendTooltip({ active, payload, label }: { active?: boolean; payload?: Array<{ name: string; value: number; color: string }>; label?: string }) {
-  if (!active || !payload?.length) return null
+interface TipProps<T> { active?: boolean; payload?: Array<{ payload: T }> }
+interface TrendRow { month: MonthKey; income_cents: number; expense_cents: number }
+interface DayRow { day: number; date: string; cents: number }
+
+function TrendTip({ active, payload }: TipProps<TrendRow>) {
+  const money = useMoneyText()
+  const row = payload?.[0]?.payload
+  if (!active || !row) return null
   return (
-    <div style={{ ...tooltipStyle, padding: '10px 14px' }}>
-      <p style={{ color: 'var(--text-secondary)', marginBottom: 4 }}>{label}</p>
-      {payload.map((p) => <p key={p.name} style={{ color: p.color, fontWeight: 600 }}>{p.name}: {formatBRL(p.value)}</p>)}
+    <div className="chart-tip">
+      <p>{monthLabel(row.month, 'long')}</p>
+      <p><i className="key-dot key-muted" />Entradas <strong>{money(row.income_cents)}</strong></p>
+      <p><i className="key-dot key-accent" />Gastos <strong>{money(row.expense_cents)}</strong></p>
     </div>
+  )
+}
+
+function DayTip({ active, payload }: TipProps<DayRow>) {
+  const money = useMoneyText()
+  const row = payload?.[0]?.payload
+  if (!active || !row) return null
+  return <div className="chart-tip"><p>{formatLongDate(row.date)}</p><p><strong className="ml-0 pl-0">{money(row.cents)}</strong></p></div>
+}
+
+/** Lista com barras: rótulo, valor e porcentagem sempre em texto, a barra só ajuda a comparar. */
+function ShareList({ items }: { items: Array<{ key: string; label: string; icon?: string; cents: number }> }) {
+  const money = useMoneyText()
+  const total = items.reduce((sum, i) => sum + i.cents, 0)
+  const max = Math.max(...items.map((i) => i.cents), 1)
+  return (
+    <ul className="flow">
+      {items.map((i) => (
+        <li key={i.key}>
+          <span className="flow-label">
+            <span>{i.icon && <span aria-hidden>{i.icon} </span>}{i.label}</span>
+            <span className="whitespace-nowrap"><strong>{money(i.cents)}</strong> <span className="share">{total > 0 ? Math.round((i.cents / total) * 100) : 0}%</span></span>
+          </span>
+          <span className="flow-track" aria-hidden><span style={{ width: `${(i.cents / max) * 100}%`, background: 'var(--accent)' }} /></span>
+        </li>
+      ))}
+    </ul>
   )
 }
 
 export default function Analytics() {
   const [month] = useSelectedMonth()
-  const { data, isLoading, isError } = useAnalytics(month)
+  const href = useMonthHref()
+  const money = useMoneyText()
+  const hidden = useSettings().data?.hide_values ?? false
+  const { data } = useAnalytics(month)
+  if (!data) return <div className="page"><div className="shimmer rounded-2xl h-48" aria-label="Carregando" /></div>
 
-  const trend = (data?.trend ?? []).map((t) => ({ month: monthLabel(t.month, 'short'), receitas: t.income_cents, gastos: t.expense_cents }))
-  const total = (data?.byCategory ?? []).reduce((a, c) => a + c.cents, 0)
-  const categories = (data?.byCategory ?? []).map((c) => ({ ...c, pct: total > 0 ? (c.cents / total) * 100 : 0 }))
-  const daily = (data?.byDay ?? []).map((d) => ({ day: `${dayOfMonth(d.key)}`, value: d.cents }))
-  const methods = data?.byPaymentMethod ?? []
-  const methodsTotal = methods.reduce((a, m) => a + m.cents, 0)
-  const empty = data && total === 0 && trend.every((t) => t.receitas === 0 && t.gastos === 0)
+  const total = data.byCategory.reduce((sum, c) => sum + c.cents, 0)
+  const byDay = new Map(data.byDay.map((d) => [d.key, d.cents]))
+  const days: DayRow[] = Array.from({ length: daysInMonth(month) }, (_, i) => {
+    const date = dateInMonth(month, i + 1)
+    return { day: i + 1, date, cents: byDay.get(date) ?? 0 }
+  })
+  const topDay = data.byDay.reduce<{ key: string; cents: number } | null>((top, d) => (!top || d.cents > top.cents ? d : top), null)
+  const empty = total === 0 && data.trend.every((t) => t.income_cents === 0 && t.expense_cents === 0)
+  // Com os valores escondidos, os eixos também não podem contar quanto é.
+  const axis = { tickFormatter: hidden ? () => '•••' : axisText, width: 46, tick: TICK, axisLine: false, tickLine: false, tickCount: 4 }
 
   return (
-    <div className="page">
-      <div>
-        <h1 className="text-xl font-bold" style={{ fontFamily: 'var(--font-display)' }}>Planilha visual</h1>
-        <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Onde seu dinheiro foi em {monthLabel(month, 'long')}</p>
-      </div>
+    <div className="page sheet">
+      <header>
+        <h1>Planilha</h1>
+        <p>Para onde foi o seu dinheiro em {monthLabel(month, 'long')}.</p>
+      </header>
 
-      {isLoading && <div className="shimmer rounded-2xl h-48" aria-label="Carregando" />}
-      {isError && <p role="alert" className="text-sm text-red-400">Não foi possível carregar os gráficos.</p>}
-
-      {empty && (
-        <div className="text-center py-16">
-          <div className="text-5xl mb-3" aria-hidden>📊</div>
-          <p className="font-semibold text-lg" style={{ fontFamily: 'var(--font-display)' }}>Sem dados ainda</p>
-          <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>Registre lançamentos para ver seus gráficos aqui.</p>
-        </div>
-      )}
-
-      {data && !empty && (
+      {empty ? (
+        <EmptyState icon={<BarChart3 size={26} />} title="Ainda não há o que mostrar"
+          action={<Link href={href('/gastos')} className="btn-primary btn-link">Ir para Gastos</Link>}>
+          Registre gastos e entradas e os gráficos aparecem aqui.
+        </EmptyState>
+      ) : (
         <div className="dash-grid">
-          <section className="glass rounded-2xl p-4" aria-labelledby="tendencia">
-            <h2 id="tendencia" className="text-sm font-bold mb-1" style={{ fontFamily: 'var(--font-display)', color: 'var(--text-secondary)' }}>📈 Últimos 6 meses</h2>
-            <p className="text-xs mb-3" style={{ color: 'var(--text-muted)' }}>Entradas nas contas e gastos pela data da compra</p>
-            <ResponsiveContainer width="100%" height={190}>
-              <AreaChart data={trend}>
-                <defs>
-                  <linearGradient id="g-income" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#10b981" stopOpacity={0.3} /><stop offset="95%" stopColor="#10b981" stopOpacity={0} /></linearGradient>
-                  <linearGradient id="g-expense" x1="0" y1="0" x2="0" y2="1"><stop offset="5%" stopColor="#ef4444" stopOpacity={0.3} /><stop offset="95%" stopColor="#ef4444" stopOpacity={0} /></linearGradient>
-                </defs>
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" />
-                <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} />
-                <YAxis tick={axisTick} axisLine={false} tickLine={false} tickFormatter={formatBRLCompact} width={72} />
-                <Tooltip content={<TrendTooltip />} />
-                <Legend formatter={(v) => <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{v}</span>} />
-                <Area type="monotone" dataKey="receitas" name="Entradas" stroke="#10b981" strokeWidth={2} fill="url(#g-income)" />
-                <Area type="monotone" dataKey="gastos" name="Gastos" stroke="#ef4444" strokeWidth={2} fill="url(#g-expense)" />
-              </AreaChart>
-            </ResponsiveContainer>
-          </section>
-
-          {categories.length > 0 && (
-            <section className="glass rounded-2xl p-4" aria-labelledby="categorias">
-              <h2 id="categorias" className="text-sm font-bold mb-4" style={{ fontFamily: 'var(--font-display)', color: 'var(--text-secondary)' }}>🗂️ Gastos por categoria</h2>
-              <div className="flex justify-center mb-4" aria-hidden>
-                <ResponsiveContainer width={180} height={180}>
-                  <PieChart>
-                    <Pie data={categories} cx="50%" cy="50%" innerRadius={45} outerRadius={80} dataKey="cents" nameKey="key" paddingAngle={2} strokeWidth={0} isAnimationActive={false}>
-                      {categories.map((c) => <Cell key={c.key} fill={CATEGORY_COLORS[c.key as Category] ?? '#94a3b8'} />)}
-                    </Pie>
-                    <Tooltip formatter={(v: number) => formatBRL(v)} contentStyle={tooltipStyle} />
-                  </PieChart>
-                </ResponsiveContainer>
-              </div>
-              <ul className="space-y-2">
-                {categories.map((c) => (
-                  <li key={c.key} className="space-y-1">
-                    <div className="flex items-center justify-between">
-                      <span className="text-sm"><span aria-hidden>{CATEGORY_ICONS[c.key as Category]}</span> {c.key}</span>
-                      <span className="flex items-center gap-3">
-                        <span className="text-xs" style={{ color: 'var(--text-secondary)' }}>{c.pct.toFixed(1).replace('.', ',')}%</span>
-                        <span className="text-sm font-semibold">{formatBRL(c.cents)}</span>
-                      </span>
-                    </div>
-                    <div className="progress-bar"><div className="progress-fill" style={{ width: `${c.pct}%`, background: CATEGORY_COLORS[c.key as Category] }} /></div>
-                  </li>
-                ))}
-              </ul>
-              <div className="mt-3 pt-3 flex justify-between" style={{ borderTop: '1px solid var(--border)' }}>
-                <span className="text-sm" style={{ color: 'var(--text-secondary)' }}>Total gasto no mês</span>
-                <span className="font-bold text-red-400">{formatBRL(total)}</span>
-              </div>
-            </section>
-          )}
-
-          {daily.length > 0 && (
-            <section className="glass rounded-2xl p-4" aria-labelledby="diario">
-              <h2 id="diario" className="text-sm font-bold mb-4" style={{ fontFamily: 'var(--font-display)', color: 'var(--text-secondary)' }}>📅 Gastos por dia</h2>
-              <ResponsiveContainer width="100%" height={160}>
-                <BarChart data={daily} barCategoryGap="30%">
-                  <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
-                  <XAxis dataKey="day" tick={axisTick} axisLine={false} tickLine={false} />
-                  <YAxis tick={axisTick} axisLine={false} tickLine={false} tickFormatter={formatBRLCompact} width={72} />
-                  <Tooltip formatter={(v: number) => formatBRL(v)} labelFormatter={(l) => `Dia ${l}`} contentStyle={tooltipStyle} />
-                  <Bar dataKey="value" name="Gasto" radius={[6, 6, 0, 0]} fill="#3b82f6" />
+          <section className="glass rounded-2xl p-5" aria-labelledby="seis-meses">
+            <h2 id="seis-meses" className="card-title">Entradas e gastos em 6 meses</h2>
+            <ul className="legend">
+              <li><i className="key-dot key-muted" />Entradas nas contas</li>
+              <li><i className="key-dot key-accent" />Gastos, pela data da compra</li>
+            </ul>
+            <div aria-hidden>
+              <ResponsiveContainer width="100%" height={200}>
+                <BarChart data={data.trend} barGap={2} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
+                  <CartesianGrid stroke="var(--border)" vertical={false} />
+                  <XAxis dataKey="month" tickFormatter={(m: MonthKey) => monthLabel(m, 'short')} tick={TICK} axisLine={false} tickLine={false} />
+                  <YAxis {...axis} />
+                  <Tooltip content={<TrendTip />} cursor={CURSOR} />
+                  <Bar dataKey="income_cents" maxBarSize={20} radius={[4, 4, 0, 0]} fill="var(--border-light)" isAnimationActive={false} />
+                  <Bar dataKey="expense_cents" maxBarSize={20} radius={[4, 4, 0, 0]} fill="var(--accent)" isAnimationActive={false} />
                 </BarChart>
               </ResponsiveContainer>
-            </section>
-          )}
-
-          {methods.length > 0 && (
-            <section className="glass rounded-2xl p-4" aria-labelledby="formas">
-              <h2 id="formas" className="text-sm font-bold mb-4" style={{ fontFamily: 'var(--font-display)', color: 'var(--text-secondary)' }}>💳 Forma de pagamento</h2>
-              <ul className="grid grid-cols-2 gap-2">
-                {methods.map((m) => {
-                  const color = PAYMENT_METHOD_COLORS[m.key as PaymentMethod] ?? '#94a3b8'
-                  return (
-                    <li key={m.key} className="rounded-xl p-3" style={{ background: color + '15', border: `1px solid ${color}33` }}>
-                      <p className="text-xs mb-1" style={{ color: 'var(--text-secondary)' }}>{PAYMENT_METHOD_LABELS[m.key as PaymentMethod] ?? 'Outros'}</p>
-                      <p className="font-bold text-sm" style={{ color }}>{formatBRL(m.cents)}</p>
-                      <p className="text-xs mt-0.5" style={{ color: 'var(--text-secondary)' }}>{methodsTotal > 0 ? Math.round((m.cents / methodsTotal) * 100) : 0}%</p>
-                    </li>
-                  )
-                })}
-              </ul>
-            </section>
-          )}
-
-          <section className="glass rounded-2xl p-4" aria-labelledby="comparativo">
-            <h2 id="comparativo" className="text-sm font-bold mb-4" style={{ fontFamily: 'var(--font-display)', color: 'var(--text-secondary)' }}>📊 Comparativo mensal</h2>
-            <ResponsiveContainer width="100%" height={170}>
-              <BarChart data={trend} barCategoryGap="25%">
-                <CartesianGrid strokeDasharray="3 3" stroke="rgba(255,255,255,0.06)" vertical={false} />
-                <XAxis dataKey="month" tick={axisTick} axisLine={false} tickLine={false} />
-                <YAxis tick={axisTick} axisLine={false} tickLine={false} tickFormatter={formatBRLCompact} width={72} />
-                <Tooltip content={<TrendTooltip />} />
-                <Legend formatter={(v) => <span style={{ fontSize: 11, color: 'var(--text-secondary)' }}>{v}</span>} />
-                <Bar dataKey="receitas" name="Entradas" radius={[4, 4, 0, 0]} fill="#10b981" />
-                <Bar dataKey="gastos" name="Gastos" radius={[4, 4, 0, 0]} fill="#ef4444" />
-              </BarChart>
-            </ResponsiveContainer>
+            </div>
+            <details className="disclosure">
+              <summary>Ver em tabela</summary>
+              <table className="month-table">
+                <thead><tr><th scope="col">Mês</th><th scope="col">Entradas</th><th scope="col">Gastos</th></tr></thead>
+                <tbody>
+                  {data.trend.map((t) => (
+                    <tr key={t.month}><th scope="row">{monthLabel(t.month, 'short')} {t.month.slice(2, 4)}</th><td>{money(t.income_cents)}</td><td>{money(t.expense_cents)}</td></tr>
+                  ))}
+                </tbody>
+              </table>
+            </details>
           </section>
+
+          {total > 0 && (
+            <section className="glass rounded-2xl p-5" aria-labelledby="categorias">
+              <h2 id="categorias" className="card-title mb-2">Gastos por categoria</h2>
+              <BigMoney cents={total} />
+              <p className="card-lead">no mês, contando as compras no cartão</p>
+              <ShareList items={data.byCategory.map((c) => ({ key: c.key, label: capitalize(c.key), icon: CATEGORY_ICONS[c.key as Category], cents: c.cents }))} />
+            </section>
+          )}
+
+          {topDay && (
+            <section className="glass rounded-2xl p-5" aria-labelledby="diario">
+              <h2 id="diario" className="card-title">Gastos por dia</h2>
+              <p className="card-lead mb-3">O dia com mais gastos foi {formatLongDate(topDay.key)}: {money(topDay.cents)}.</p>
+              <div aria-hidden>
+                <ResponsiveContainer width="100%" height={170}>
+                  <BarChart data={days} margin={{ top: 8, right: 0, left: 0, bottom: 0 }}>
+                    <CartesianGrid stroke="var(--border)" vertical={false} />
+                    <XAxis dataKey="day" ticks={[1, 5, 10, 15, 20, 25, 30].filter((d) => d <= days.length)} tick={TICK} axisLine={false} tickLine={false} interval={0} />
+                    <YAxis {...axis} />
+                    <Tooltip content={<DayTip />} cursor={CURSOR} />
+                    <Bar dataKey="cents" maxBarSize={14} radius={[3, 3, 0, 0]} fill="var(--accent)" isAnimationActive={false} />
+                  </BarChart>
+                </ResponsiveContainer>
+              </div>
+            </section>
+          )}
+
+          {data.byPaymentMethod.length > 0 && (
+            <section className="glass rounded-2xl p-5" aria-labelledby="formas">
+              <h2 id="formas" className="card-title">Como você pagou</h2>
+              <ShareList items={data.byPaymentMethod.map((m) => ({ key: m.key, label: PAYMENT_METHOD_LABELS[m.key as PaymentMethod] ?? 'Sem forma informada', cents: m.cents }))} />
+            </section>
+          )}
         </div>
       )}
     </div>

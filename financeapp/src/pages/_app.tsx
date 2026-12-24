@@ -1,31 +1,23 @@
 import type { AppProps } from 'next/app'
 import Head from 'next/head'
-import { useEffect, useState } from 'react'
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
-import { ApiError } from '@/lib/api/client'
-import { dmSans, syne } from '@/lib/fonts'
-import { setupNativeApp } from '@/lib/native'
+import { useEffect } from 'react'
+import { Gate } from '@/components/gate/Gate'
 import Toaster from '@/components/ui/Toaster'
+import { body, display } from '@/lib/fonts'
+import { setupNativeApp } from '@/lib/native'
+import { registerPwa } from '@/lib/pwa'
+import { startAutoLock } from '@/lib/vault/client'
 import '../styles/globals.css'
 
-export default function App({ Component, pageProps }: AppProps) {
-  const [queryClient] = useState(
-    () =>
-      new QueryClient({
-        defaultOptions: {
-          queries: {
-            staleTime: 30_000,
-            retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
-          },
-        },
-      }),
-  )
+/** Páginas que não mostram dados da pessoa: abrem sem passar pelo cofre. */
+const PUBLIC_PAGES = new Set(['/termos', '/privacidade', '/privacidade-app', '/404'])
 
-  // App de celular (Capacitor): botão voltar, tela de abertura, modo offline e dados atualizados ao reabrir.
+export default function App({ Component, pageProps, router }: AppProps) {
   useEffect(() => {
+    registerPwa()
     let cleanup = () => {}
     let cancelled = false
-    setupNativeApp({ queryClient }).then((fn) => {
+    setupNativeApp().then((fn) => {
       if (cancelled) fn()
       else cleanup = fn
     })
@@ -33,23 +25,29 @@ export default function App({ Component, pageProps }: AppProps) {
       cancelled = true
       cleanup()
     }
-  }, [queryClient])
+  }, [])
 
+  // Aqui, e não na porta de entrada: vale também nas páginas de texto, com o cofre aberto por trás.
+  useEffect(() => startAutoLock(), [])
+
+  const page = <Component {...pageProps} />
   return (
-    <QueryClientProvider client={queryClient}>
+    <>
       <style jsx global>{`
         :root {
-          --font-display: ${syne.style.fontFamily};
-          --font-body: ${dmSans.style.fontFamily};
+          --font-display: ${display.style.fontFamily};
+          --font-body: ${body.style.fontFamily};
         }
       `}</style>
       <Head>
-        <title>FinanceAI – Controle Financeiro Inteligente</title>
-        <meta name="description" content="Controle suas finanças com inteligência artificial." />
+        <title>MAXFinance</title>
+        <meta name="description" content="Suas finanças guardadas só com você: sem login, sem internet e criptografadas no aparelho." />
         <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
       </Head>
-      <Component {...pageProps} />
+      {PUBLIC_PAGES.has(router.pathname) ? page : <Gate>{page}</Gate>}
       <Toaster />
-    </QueryClientProvider>
+      {/* Cobre os valores quando o app vai para segundo plano. */}
+      <div className="privacy-cover" aria-hidden />
+    </>
   )
 }

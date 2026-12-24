@@ -1,31 +1,27 @@
 import { defineConfig, devices } from '@playwright/test'
 
 /**
- * E2E e screenshots. Precisa do Supabase local (npx supabase start) e do
- * .env.local apontando para ele. O servidor do Next sobe sozinho (npm run start;
- * rode npm run build antes).
+ * Testes do app pronto (out/), com a mesma política de segurança da publicação.
+ * Antes: npm run build. Se o Chromium do Playwright não estiver instalado,
+ * aponte CHROMIUM_PATH para outro Chromium.
  */
+const PORT = 3200
+
 export default defineConfig({
   testDir: 'tests/e2e',
   timeout: 60_000,
   expect: { timeout: 10_000 },
-  fullyParallel: false,
-  workers: 1,
-  retries: 0,
+  fullyParallel: true,
+  workers: 2,
   reporter: [['list']],
   use: {
-    baseURL: 'http://localhost:3000',
+    baseURL: `http://localhost:${PORT}`,
     locale: 'pt-BR',
+    timezoneId: 'America/Sao_Paulo',
+    actionTimeout: 10_000,
     trace: 'retain-on-failure',
+    launchOptions: { executablePath: process.env.CHROMIUM_PATH || undefined },
   },
-  projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
-    { name: 'webkit', use: { ...devices['Desktop Safari'] } },
-  ],
-  webServer: {
-    command: 'npm run start -- -p 3000',
-    url: 'http://localhost:3000/login',
-    reuseExistingServer: true,
-    timeout: 120_000,
-  },
+  projects: [{ name: 'celular', use: { ...devices['Pixel 7'], viewport: { width: 393, height: 852 } } }],
+  webServer: { command: 'node scripts/serve-out.mjs', url: `http://localhost:${PORT}`, env: { PORT: String(PORT) }, reuseExistingServer: false },
 })

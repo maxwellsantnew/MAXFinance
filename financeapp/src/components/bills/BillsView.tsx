@@ -1,34 +1,24 @@
 import { useState } from 'react'
-import { Check, PencilLine, Plus, RotateCcw, SkipForward } from 'lucide-react'
+import { CalendarCheck, Plus } from 'lucide-react'
 import { useSelectedMonth } from '@/hooks/useSelectedMonth'
-import { errorMessage } from '@/lib/api/client'
-import { CATEGORY_COLORS, CATEGORY_ICONS } from '@/lib/categories'
-import { formatDateBR, formatDayMonth, monthLabel, todayLocal } from '@/lib/dates'
-import { formatBRL } from '@/lib/money'
-import { useBillAction, useIncomeAction, useMonth, useRecurringBills, useRecurringIncomes } from '@/lib/queries'
-import { billDisplayStatus, type BillDisplayStatus } from '@/lib/recurrence'
+import { errorMessage } from '@/lib/errors'
+import { monthLabel } from '@/lib/dates'
+import { useBillAction, useIncomeAction, useMoney, useMonth, useRecurringBills, useRecurringIncomes, useToday } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import type { BillOccurrence, IncomeOccurrence, RecurringBill, RecurringIncome } from '@/lib/types'
+import { BillRow, IncomeRow, StartsLater } from './BillRow'
 import RecurringForm from './RecurringForm'
 import SettleDialog, { type SettleTarget } from './SettleDialog'
 
-const STATUS_TEXT: Record<BillDisplayStatus, { label: string; color: string }> = {
-  atrasada: { label: '🔴 Atrasada · venceu', color: '#f87171' },
-  vence_hoje: { label: '🟠 Vence hoje', color: '#fb923c' },
-  vence_em_breve: { label: '🟡 Vence em breve ·', color: '#fbbf24' },
-  pendente: { label: '🟢 Vence', color: 'var(--text-muted)' },
-  paga: { label: 'Paga', color: '#34d399' },
-  pulada: { label: 'Pulada este mês', color: 'var(--text-muted)' },
-}
-
 export default function BillsView() {
   const [month] = useSelectedMonth()
-  const today = todayLocal()
+  const today = useToday()
   const overview = useMonth(month)
-  const recurringBills = useRecurringBills()
-  const recurringIncomes = useRecurringIncomes()
-  const billAction = useBillAction(month)
-  const incomeAction = useIncomeAction(month)
+  const recurringBills = useRecurringBills().data
+  const recurringIncomes = useRecurringIncomes().data
+  const billAction = useBillAction()
+  const incomeAction = useIncomeAction()
+  const money = useMoney()
   const toast = useUI((s) => s.toast)
 
   const [settle, setSettle] = useState<SettleTarget | null>(null)
@@ -39,163 +29,104 @@ export default function BillsView() {
   const bills = overview.data?.bills ?? []
   const incomes = overview.data?.incomes ?? []
   const olderOverdue = (overview.data?.overdue ?? []).filter((o) => o.month < month)
-  const pending = bills.filter((b) => b.status === 'pending')
-  const paid = bills.filter((b) => b.status === 'paid')
-  const skipped = bills.filter((b) => b.status === 'skipped')
-  const total = bills.filter((b) => b.status !== 'skipped').reduce((a, b) => a + b.amount_cents, 0)
-  const totalPaid = paid.reduce((a, b) => a + b.amount_cents, 0)
+  const later = <T extends RecurringBill | RecurringIncome>(rows: T[] | undefined) =>
+    (rows ?? []).filter((r) => r.active && r.start_month > month && (r.end_month === null || r.end_month >= r.start_month))
+  const [laterBills, laterIncomes] = [later(recurringBills), later(recurringIncomes)]
+  const of = (status: BillOccurrence['status']) => bills.filter((b) => b.status === status)
+  const [pending, paid, skipped] = [of('pending'), of('paid'), of('skipped')]
+  const sum = (rows: BillOccurrence[]) => rows.reduce((a, b) => a + b.amount_cents, 0)
+  const [left, done] = [sum(pending), sum(paid)]
 
-  const run = async (fn: () => Promise<unknown>, message?: string) => {
+  const run = async (fn: () => Promise<unknown>, message: string) => {
     try {
       await fn()
-      if (message) toast(message)
+      toast(message)
     } catch (e) {
       toast(errorMessage(e), 'error')
     }
   }
 
-  const openPay = (b: BillOccurrence) =>
-    setSettle({ kind: 'bill', id: b.id, name: b.bill.name, amount_cents: b.amount_cents, date: b.due_on, default_account_id: b.bill.account_id })
-  const openReceive = (i: IncomeOccurrence) =>
-    setSettle({ kind: 'income', id: i.id, name: i.income.name, amount_cents: i.amount_cents, date: i.expected_on, default_account_id: i.income.account_id })
-
-  const editBill = (b: BillOccurrence) => {
-    const rec = recurringBills.data?.find((r) => r.id === b.recurring_bill_id)
-    if (rec) setEditingBill(rec)
-  }
-
-  const billRow = (b: BillOccurrence) => {
-    const status = billDisplayStatus(b, today)
-    const info = STATUS_TEXT[status]
-    return (
-      <li key={b.id} className="glass rounded-xl p-3 flex items-center gap-3">
-        <span className="w-9 h-9 rounded-lg flex items-center justify-center flex-shrink-0" style={{ background: CATEGORY_COLORS[b.bill.category] + '22' }} aria-hidden>
-          {CATEGORY_ICONS[b.bill.category]}
-        </span>
-        <span className="flex-1 min-w-0">
-          <span className={`block text-sm font-medium truncate ${b.status === 'paid' ? 'line-through opacity-70' : ''}`}>{b.bill.name}</span>
-          <span className="block font-bold text-sm whitespace-nowrap" style={{ color: status === 'atrasada' ? '#f87171' : undefined }}>{formatBRL(b.amount_cents)}</span>
-          <span className="block text-xs" style={{ color: info.color }}>
-            {info.label} {status !== 'paga' && status !== 'pulada' && status !== 'vence_hoje' ? formatDayMonth(b.due_on) : ''}
-            {b.month !== month ? ` (${monthLabel(b.month, 'short')})` : ''}
-          </span>
-        </span>
-        <span className="flex gap-1 flex-shrink-0">
-          {b.status === 'pending' && (
-            <>
-              <button type="button" className="icon-btn icon-btn-sm" onClick={() => openPay(b)} aria-label={`Pagar ${b.bill.name}`}>
-                <Check size={14} aria-hidden />
-              </button>
-              <button type="button" className="icon-btn icon-btn-sm" onClick={() => run(() => billAction.mutateAsync({ id: b.id, action: 'skip' }), 'Pulada neste mês.')} aria-label={`Pular ${b.bill.name} neste mês`}>
-                <SkipForward size={14} aria-hidden />
-              </button>
-            </>
-          )}
-          {b.status === 'paid' && (
-            <button type="button" className="icon-btn icon-btn-sm" onClick={() => run(() => billAction.mutateAsync({ id: b.id, action: 'unpay' }), 'Pagamento desfeito.')} aria-label={`Desfazer pagamento de ${b.bill.name}`}>
-              <RotateCcw size={14} aria-hidden />
-            </button>
-          )}
-          {b.status === 'skipped' && (
-            <button type="button" className="icon-btn icon-btn-sm" onClick={() => run(() => billAction.mutateAsync({ id: b.id, action: 'unskip' }))} aria-label={`Voltar ${b.bill.name} para pendente`}>
-              <RotateCcw size={14} aria-hidden />
-            </button>
-          )}
-          <button type="button" className="icon-btn icon-btn-sm" onClick={() => editBill(b)} aria-label={`Editar ${b.bill.name}`}>
-            <PencilLine size={14} aria-hidden />
-          </button>
-        </span>
-      </li>
-    )
-  }
+  const billRow = (b: BillOccurrence) => (
+    <BillRow key={b.id} bill={b} month={month} today={today} money={money}
+      onPay={() => setSettle({ kind: 'bill', id: b.id, name: b.bill.name, amount_cents: b.amount_cents, date: b.due_on, default_account_id: b.bill.account_id })}
+      onUndo={() => run(() => billAction.mutateAsync({ id: b.id, action: b.status === 'paid' ? 'unpay' : 'unskip' }), `${b.bill.name} voltou para "falta pagar".`)}
+      onEdit={() => setEditingBill(recurringBills?.find((r) => r.id === b.recurring_bill_id) ?? null)} />
+  )
+  const incomeRow = (i: IncomeOccurrence) => (
+    <IncomeRow key={i.id} income={i} today={today} money={money}
+      onReceive={() => setSettle({ kind: 'income', id: i.id, name: i.income.name, amount_cents: i.amount_cents, date: i.expected_on, default_account_id: i.income.account_id })}
+      onUndo={() => run(() => incomeAction.mutateAsync({ id: i.id, action: i.status === 'received' ? 'unreceive' : 'unskip' }), `${i.income.name} voltou para "falta receber".`)}
+      onEdit={() => setEditingIncome(recurringIncomes?.find((r) => r.id === i.recurring_income_id) ?? null)} />
+  )
+  const group = (title: string, rows: BillOccurrence[]) => rows.length > 0 && (
+    <section aria-label={title}>
+      <h2 className="group-title">{title}</h2>
+      <ul className="glass rounded-2xl list">{rows.map(billRow)}</ul>
+    </section>
+  )
 
   return (
     <div className="page">
-      <div className="flex items-center justify-between gap-2">
+      <div className="flex items-center justify-between gap-3">
         <div className="min-w-0">
-          <h1 className="text-xl font-bold" style={{ fontFamily: 'var(--font-display)' }}>Contas do mês</h1>
-          <p className="text-xs mt-0.5" style={{ color: 'var(--text-muted)' }}>Contas e rendas fixas se repetem todo mês</p>
+          <h1 className="text-xl font-bold">Contas do mês</h1>
+          <p className="text-xs mt-0.5 text-muted">{monthLabel(month, 'long')}</p>
         </div>
-        <button type="button" className="btn-primary flex items-center gap-1.5 py-2 px-4 whitespace-nowrap flex-shrink-0" onClick={() => setFormKind('bill')}>
+        <button type="button" className="btn-primary tight flex items-center gap-1.5 whitespace-nowrap" onClick={() => setFormKind('bill')}>
           <Plus size={16} aria-hidden /> Conta fixa
         </button>
       </div>
 
-      <section className="glass rounded-2xl p-4" aria-label="Resumo das contas">
-        <div className="grid grid-cols-3 gap-3 text-center">
-          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Total</p><p className="font-bold text-sm sm:text-base whitespace-nowrap">{formatBRL(total)}</p></div>
-          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Pendente</p><p className="font-bold text-sm sm:text-base whitespace-nowrap text-yellow-400">{formatBRL(total - totalPaid)}</p></div>
-          <div><p className="text-xs mb-1" style={{ color: 'var(--text-muted)' }}>Pago</p><p className="font-bold text-sm sm:text-base whitespace-nowrap text-green-400">{formatBRL(totalPaid)}</p></div>
+      {overview.isPending && <div className="shimmer rounded-2xl h-24" role="status" aria-label="Carregando" />}
+
+      {left + done > 0 && (
+        <section className="glass rounded-2xl p-4" aria-label="Resumo das contas">
+          <p className="text-xs text-muted">Falta pagar neste mês</p>
+          <p className="big-number">{money(left)}</p>
+          <div className="progress-bar mt-2" role="progressbar" aria-label="Contas pagas" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round((done / (left + done)) * 100)}>
+            <div className="progress-fill" style={{ width: `${(done / (left + done)) * 100}%`, background: 'var(--accent)' }} />
+          </div>
+          <p className="text-xs text-muted mt-2">{left === 0 ? `Tudo pago: ${money(done)}.` : `Já pagou ${money(done)} de ${money(left + done)}.`}</p>
+        </section>
+      )}
+
+      {group('Atrasadas de outros meses', olderOverdue)}
+      {group('Falta pagar', pending)}
+
+      {laterBills.length > 0 && (
+        <section aria-label="Contas que começam depois">
+          <h2 className="group-title">Começam depois</h2>
+          <ul className="glass rounded-2xl list">
+            {laterBills.map((b) => <StartsLater key={b.id} item={b} category={b.category} money={money} onEdit={() => setEditingBill(b)} />)}
+          </ul>
+        </section>
+      )}
+
+      {overview.isSuccess && bills.length + laterBills.length === 0 && (
+        <div className="empty">
+          <CalendarCheck size={32} aria-hidden />
+          <p className="font-semibold">Nenhuma conta fixa em {monthLabel(month, 'long')}</p>
+          <p className="text-sm text-muted">Cadastre aluguel, internet e outras uma vez. Elas aparecem sozinhas todo mês.</p>
         </div>
-        {total > 0 && <div className="mt-3 progress-bar"><div className="progress-fill" style={{ width: `${(totalPaid / total) * 100}%`, background: 'linear-gradient(90deg, #3b82f6, #10b981)' }} /></div>}
+      )}
+
+      <section aria-label="Rendas fixas">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="group-title">Rendas fixas</h2>
+          <button type="button" className="link-btn" onClick={() => setFormKind('income')}><Plus size={16} aria-hidden /> Renda fixa</button>
+        </div>
+        {incomes.length + laterIncomes.length === 0
+          ? <p className="text-sm text-muted">Cadastre seu salário. O app usa o dia dele para calcular quanto está livre até lá.</p>
+          : (
+            <ul className="glass rounded-2xl list">
+              {incomes.map(incomeRow)}
+              {laterIncomes.map((i) => <StartsLater key={i.id} item={i} category="receita" money={money} onEdit={() => setEditingIncome(i)} />)}
+            </ul>
+          )}
       </section>
 
-      {overview.isLoading && <div className="shimmer rounded-xl h-16" aria-label="Carregando" />}
-
-      {olderOverdue.length > 0 && (
-        <section className="space-y-2" aria-labelledby="atrasadas">
-          <h2 id="atrasadas" className="section-title" style={{ color: '#f87171' }}>Atrasadas de meses anteriores</h2>
-          <ul className="space-y-2">{olderOverdue.map(billRow)}</ul>
-        </section>
-      )}
-
-      {pending.length > 0 && (
-        <section className="space-y-2" aria-labelledby="pendentes">
-          <h2 id="pendentes" className="section-title">⏳ Pendentes</h2>
-          <ul className="space-y-2">{pending.map(billRow)}</ul>
-        </section>
-      )}
-      {paid.length > 0 && (
-        <section className="space-y-2" aria-labelledby="pagas">
-          <h2 id="pagas" className="section-title">✅ Pagas</h2>
-          <ul className="space-y-2">{paid.map(billRow)}</ul>
-        </section>
-      )}
-      {skipped.length > 0 && (
-        <section className="space-y-2" aria-labelledby="puladas">
-          <h2 id="puladas" className="section-title">Puladas</h2>
-          <ul className="space-y-2">{skipped.map(billRow)}</ul>
-        </section>
-      )}
-
-      {overview.isSuccess && bills.length === 0 && (
-        <div className="text-center py-10">
-          <div className="text-5xl mb-3" aria-hidden>📅</div>
-          <p className="font-semibold text-lg" style={{ fontFamily: 'var(--font-display)' }}>Nenhuma conta fixa em {monthLabel(month, 'long')}</p>
-          <p className="text-sm mt-1" style={{ color: 'var(--text-muted)' }}>Cadastre aluguel, internet e afins uma vez; eles aparecem sozinhos todo mês.</p>
-        </div>
-      )}
-
-      <section className="space-y-2" aria-labelledby="rendas">
-        <div className="flex items-center justify-between">
-          <h2 id="rendas" className="section-title">💰 Rendas fixas</h2>
-          <button type="button" className="chip" onClick={() => setFormKind('income')}>+ Renda fixa</button>
-        </div>
-        {incomes.length === 0 && <p className="text-xs" style={{ color: 'var(--text-muted)' }}>Cadastre seu salário para ele entrar todo mês.</p>}
-        <ul className="space-y-2">
-          {incomes.map((i) => (
-            <li key={i.id} className="glass rounded-xl p-3 flex items-center gap-3">
-              <span className="flex-1 min-w-0">
-                <span className="block text-sm font-medium truncate">{i.income.name}</span>
-                <span className="block font-bold text-sm whitespace-nowrap text-green-400">{formatBRL(i.amount_cents)}</span>
-                <span className="block text-xs" style={{ color: i.status === 'received' ? '#34d399' : 'var(--text-muted)' }}>
-                  {i.status === 'received' ? 'Recebida' : i.status === 'skipped' ? 'Pulada este mês' : `Previsto para ${formatDateBR(i.expected_on)}`}
-                </span>
-              </span>
-              {i.status === 'pending' && (
-                <>
-                  <button type="button" className="icon-btn icon-btn-sm" onClick={() => openReceive(i)} aria-label={`Marcar ${i.income.name} como recebida`}><Check size={14} aria-hidden /></button>
-                  <button type="button" className="icon-btn icon-btn-sm" onClick={() => run(() => incomeAction.mutateAsync({ id: i.id, action: 'skip' }))} aria-label={`Pular ${i.income.name} neste mês`}><SkipForward size={14} aria-hidden /></button>
-                </>
-              )}
-              {i.status !== 'pending' && (
-                <button type="button" className="icon-btn icon-btn-sm" onClick={() => run(() => incomeAction.mutateAsync({ id: i.id, action: i.status === 'received' ? 'unreceive' : 'unskip' }))} aria-label={`Desfazer ${i.income.name}`}><RotateCcw size={14} aria-hidden /></button>
-              )}
-              <button type="button" className="icon-btn icon-btn-sm" onClick={() => { const r = recurringIncomes.data?.find((x) => x.id === i.recurring_income_id); if (r) setEditingIncome(r) }} aria-label={`Editar ${i.income.name}`}><PencilLine size={14} aria-hidden /></button>
-            </li>
-          ))}
-        </ul>
-      </section>
+      {group('Pagas', paid)}
+      {group('Fora deste mês', skipped)}
 
       <SettleDialog
         target={settle}
@@ -205,6 +136,7 @@ export default function BillsView() {
             ? billAction.mutateAsync({ id: settle!.id, action: 'pay', body })
             : incomeAction.mutateAsync({ id: settle!.id, action: 'receive', body })
         }
+        onSkip={() => (settle!.kind === 'bill' ? billAction : incomeAction).mutateAsync({ id: settle!.id, action: 'skip' })}
       />
       <RecurringForm kind="bill" open={formKind === 'bill' || !!editingBill} editing={editingBill} month={month}
         onClose={() => { setFormKind(null); setEditingBill(null) }} />

@@ -1,11 +1,12 @@
 import { useEffect, useId, useState } from 'react'
+import { SkipForward } from 'lucide-react'
 import Field from '@/components/ui/Field'
 import Modal from '@/components/ui/Modal'
 import SourceSelect, { type Source } from '@/components/ui/SourceSelect'
-import { errorMessage } from '@/lib/api/client'
+import { errorMessage } from '@/lib/errors'
 import { monthKey, todayLocal, type ISODate } from '@/lib/dates'
-import { formatBRL, formatCentsForInput, parseBRL } from '@/lib/money'
-import { useAccounts, useCards } from '@/lib/queries'
+import { formatCentsForInput, parseBRL } from '@/lib/money'
+import { useAccounts, useCards, useMoney } from '@/lib/queries'
 import { useUI } from '@/lib/store'
 import { isoDateSchema } from '@/lib/validation'
 
@@ -22,14 +23,17 @@ interface Props {
   target: SettleTarget | null
   onClose: () => void
   onConfirm: (body: Record<string, unknown>) => Promise<unknown>
+  /** "Este mês não": tira do mês sem criar lançamento. */
+  onSkip?: () => Promise<unknown>
 }
 
 /** Marcar conta como paga (ou renda como recebida): cria o lançamento na conta escolhida. */
-export default function SettleDialog({ target, onClose, onConfirm }: Props) {
+export default function SettleDialog({ target, onClose, onConfirm, onSkip }: Props) {
   const ids = useId()
   const accounts = useAccounts()
   const cards = useCards()
   const toast = useUI((s) => s.toast)
+  const money = useMoney()
   const [source, setSource] = useState<Source>(null)
   const [date, setDate] = useState('')
   const [amount, setAmount] = useState('')
@@ -64,7 +68,7 @@ export default function SettleDialog({ target, onClose, onConfirm }: Props) {
         ? { paid_on: date, amount_cents: cents, account_id: source.kind === 'account' ? source.id : null, card_id: source.kind === 'card' ? source.id : null }
         : { received_on: date, amount_cents: cents, account_id: source.id }
       await onConfirm(body)
-      toast(isBill ? `${target.name} paga.` : `${target.name} recebida.`)
+      toast(isBill ? `Pagamento de ${target.name} registrado.` : `Recebimento de ${target.name} registrado.`)
       onClose()
     } catch (e) {
       toast(errorMessage(e), 'error')
@@ -72,6 +76,19 @@ export default function SettleDialog({ target, onClose, onConfirm }: Props) {
       setBusy(false)
     }
   }
+  const skip = async () => {
+    setBusy(true)
+    try {
+      await onSkip?.()
+      toast(`${target.name} ficou fora deste mês.`)
+      onClose()
+    } catch (e) {
+      toast(errorMessage(e), 'error')
+    } finally {
+      setBusy(false)
+    }
+  }
+  const cents = parseBRL(amount)
 
   return (
     <Modal
@@ -79,16 +96,23 @@ export default function SettleDialog({ target, onClose, onConfirm }: Props) {
       onClose={onClose}
       title={isBill ? `Pagar ${target.name}` : `Receber ${target.name}`}
       footer={
-        <button type="button" className="btn-primary w-full py-3" onClick={submit} disabled={busy}>
-          {busy ? 'Salvando…' : isBill ? `Confirmar pagamento de ${parseBRL(amount) !== null ? formatBRL(parseBRL(amount)!) : ''}` : 'Confirmar recebimento'}
-        </button>
+        <div className="space-y-2">
+          <button type="button" className="btn-primary w-full" onClick={submit} disabled={busy}>
+            {busy ? 'Salvando…' : isBill ? `Marcar como paga${cents ? `: ${money(cents)}` : ''}` : `Marcar como recebida${cents ? `: ${money(cents)}` : ''}`}
+          </button>
+          {onSkip && (
+            <button type="button" className="btn-ghost w-full flex items-center justify-center gap-2" onClick={skip} disabled={busy}>
+              <SkipForward size={16} aria-hidden /> {isBill ? 'Não vou pagar neste mês' : 'Não vou receber neste mês'}
+            </button>
+          )}
+        </div>
       }
     >
-      <Field label={isBill ? 'Pago com' : 'Recebido em'} htmlFor={`${ids}-src`} error={errors.source}>
+      <Field label={isBill ? 'Saiu de onde' : 'Entrou onde'} htmlFor={`${ids}-src`} error={errors.source}>
         <SourceSelect id={`${ids}-src`} value={source} onChange={setSource} accounts={accounts.data ?? []} cards={cards.data ?? []}
           allowCards={isBill} invalid={!!errors.source} />
       </Field>
-      <div className="grid grid-cols-2 gap-3">
+      <div className="pair-grid">
         <Field label="Data" htmlFor={`${ids}-date`} error={errors.date}>
           <input id={`${ids}-date`} type="date" className="fin-input" value={date} onChange={(e) => setDate(e.target.value)} />
         </Field>
@@ -97,7 +121,9 @@ export default function SettleDialog({ target, onClose, onConfirm }: Props) {
             onChange={(e) => setAmount(e.target.value.replace(/[^0-9,.]/g, ''))} aria-invalid={!!errors.amount || undefined} />
         </Field>
       </div>
-      <p className="field-hint">Isso cria um lançamento vinculado. Se você excluir o lançamento, a conta volta para pendente.</p>
+      <p className="field-hint">
+        {isBill ? 'O app não paga por você: ele só registra. O valor entra nos seus gastos e sai do saldo.' : 'O valor entra no saldo da conta escolhida.'}
+      </p>
     </Modal>
   )
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Cores da marca -->
+    <color name="petroleo">#06231F</color>
+    <color name="cobre">#C8743C</color>
+
+    <!-- Atrás das barras do sistema: o mesmo fundo que o app usa no tema claro. -->
+    <color name="fundo_janela">#F9F6ED</color>
+
+    <!-- Nomes que o Capacitor espera -->
+    <color name="colorPrimary">@color/petroleo</color>
+    <color name="colorPrimaryDark">@color/petroleo</color>
+    <color name="colorAccent">@color/cobre</color>
+</resources>

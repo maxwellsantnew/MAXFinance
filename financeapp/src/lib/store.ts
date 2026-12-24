@@ -1,6 +1,6 @@
 /**
  * Estado de INTERFACE apenas (avisos, modais abertos). Os dados financeiros vêm
- * do servidor via React Query e nunca são guardados no localStorage.
+ * do cofre criptografado (src/lib/queries.ts) e nunca são guardados no localStorage.
  */
 import { create } from 'zustand'
 
@@ -24,7 +24,8 @@ export const useUI = create<UIStore>()((set) => ({
   toasts: [],
   toast: (message, kind = 'success') => {
     const id = nextId++
-    set((s) => ({ toasts: [...s.toasts.slice(-2), { id, message, kind }] }))
+    // Um por vez: vários juntos cobriam a tela no celular.
+    set({ toasts: [{ id, message, kind }] })
     setTimeout(() => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })), kind === 'error' ? 6000 : 3500)
   },
   dismiss: (id) => set((s) => ({ toasts: s.toasts.filter((t) => t.id !== id) })),

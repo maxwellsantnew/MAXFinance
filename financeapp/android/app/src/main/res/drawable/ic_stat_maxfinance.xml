@@ -1,0 +1,24 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Gerado por scripts/generate-icons.mjs. Não edite à mão. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="24"
+    android:viewportHeight="24">
+    <group
+        android:scaleX="0.032012"
+        android:scaleY="0.032012"
+        android:translateX="-4.3901"
+        android:translateY="-4.3901">
+        <path
+            android:pathData="M236,512a276,276 0,1 1,552 0a276,276 0,1 1,-552 0Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeWidth="104" />
+        <path
+            android:fillColor="#FFFFFF"
+            android:pathData="M512 372a84 84 0 0 1 44 155.5L588 660H436L468 527.5A84 84 0 0 1 512 372Z"
+            android:strokeColor="#FFFFFF"
+            android:strokeLineJoin="round"
+            android:strokeWidth="14" />
+    </group>
+</vector>

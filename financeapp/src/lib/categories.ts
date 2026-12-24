@@ -1,6 +1,6 @@
 export const EXPENSE_CATEGORIES = [
   'alimentação', 'transporte', 'moradia', 'saúde', 'lazer', 'educação',
-  'vestuário', 'investimento', 'cartão', 'outros',
+  'vestuário', 'investimento', 'cartão', 'dívidas', 'outros',
 ] as const
 
 export const INCOME_CATEGORIES = ['receita', 'investimento', 'outros'] as const
@@ -12,7 +12,7 @@ export const SYSTEM_CATEGORIES = ['ajuste', 'transferência', 'fatura'] as const
 
 export const ALL_CATEGORIES = [
   'alimentação', 'transporte', 'moradia', 'saúde', 'lazer', 'educação', 'vestuário',
-  'investimento', 'receita', 'cartão', 'outros', 'ajuste', 'transferência', 'fatura',
+  'investimento', 'receita', 'cartão', 'dívidas', 'outros', 'ajuste', 'transferência', 'fatura',
 ] as const
 
 export type Category = (typeof ALL_CATEGORIES)[number]
@@ -28,6 +28,7 @@ export const CATEGORY_COLORS: Record<Category, string> = {
   investimento: '#22c55e',
   receita: '#10b981',
   cartão: '#ef4444',
+  dívidas: '#a16207',
   outros: '#94a3b8',
   ajuste: '#64748b',
   transferência: '#0ea5e9',
@@ -45,6 +46,7 @@ export const CATEGORY_ICONS: Record<Category, string> = {
   investimento: '📈',
   receita: '💰',
   cartão: '💳',
+  dívidas: '🧮',
   outros: '📦',
   ajuste: '⚖️',
   transferência: '🔁',

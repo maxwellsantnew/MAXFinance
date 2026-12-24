@@ -1,0 +1,18 @@
+# Depois de atualizar ou reiniciar: os dados continuam no aparelho e abrem com o mesmo PIN.
+appId: com.maxwellsantnew.maxfinance
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Seu cofre está trancado
+    timeout: 90000
+- runFlow: digitar-pin.yaml
+- tapOn: Desbloquear
+- extendedWaitUntil:
+    visible: .*Ana.*
+    timeout: 60000
+- tapOn: Gastos
+- extendedWaitUntil:
+    visible: Padaria.*12,50.*
+    timeout: 15000
+- takeScreenshot: 14-dados-no-lugar

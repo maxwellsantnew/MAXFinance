@@ -1,0 +1,30 @@
+# App fechado à força: abre trancado, recusa o PIN errado e mostra os dados com o PIN certo.
+appId: com.maxwellsantnew.maxfinance
+---
+- launchApp:
+    stopApp: true
+- extendedWaitUntil:
+    visible: Seu cofre está trancado
+    timeout: 60000
+- takeScreenshot: 12-trancado
+- assertNotVisible: .*Ana.*
+- tapOn: '1'
+- tapOn: '1'
+- tapOn: '1'
+- tapOn: '1'
+- tapOn: '1'
+- tapOn: '1'
+- tapOn: Desbloquear
+- extendedWaitUntil:
+    visible: .*(incorreto|errado|não confere).*
+    timeout: 30000
+- takeScreenshot: 13-pin-errado
+- runFlow: digitar-pin.yaml
+- tapOn: Desbloquear
+- extendedWaitUntil:
+    visible: .*Ana.*
+    timeout: 60000
+- tapOn: Gastos
+- extendedWaitUntil:
+    visible: Padaria.*12,50.*
+    timeout: 15000

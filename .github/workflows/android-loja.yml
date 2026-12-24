@@ -1,0 +1,149 @@
+# Monta o pacote da Google Play (.aab) e testa em um Android virtual. Guia: financeapp/docs/play-store.md.
+#
+# O pacote sai SEM assinatura: a chave de envio nunca entra no GitHub por aqui. Quem assina é o dono do app.
+# O teste usa os mesmos arquivos do pacote, com uma chave descartável criada na hora.
+name: Pacote da Play Store
+
+on:
+  push:
+    branches: ['feat/play-store']
+    paths: ['financeapp/**', '!financeapp/docs/**', '.github/workflows/android-loja.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: android-loja-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  BUNDLETOOL: https://github.com/google/bundletool/releases/download/1.18.3/bundletool-all-1.18.3.jar
+  BUNDLETOOL_SHA256: a099cfa1543f55593bc2ed16a70a7c67fe54b1747bb7301f37fdfd6d91028e29
+  MAESTRO: https://github.com/mobile-dev-inc/maestro/releases/download/cli-2.9.0/maestro.zip
+  MAESTRO_SHA256: 855bb2ce1399d82f4f4a73d84a4d945f70b0d43eb86127e027af82809f63f0bd
+
+jobs:
+  montar:
+    name: Montar o .aab
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: financeapp
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: financeapp/package-lock.json
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+          cache: gradle
+      - run: npm ci
+      - run: npm run build
+      - run: node scripts/check-out.mjs
+      - run: npx cap sync android
+      - name: Pacote sem assinatura
+        working-directory: financeapp/android
+        run: ./gradlew bundleRelease --no-daemon
+
+      - name: Gerar o APK de teste a partir do pacote
+        run: |
+          mkdir -p "$RUNNER_TEMP/saida"
+          cp android/app/build/outputs/bundle/release/app-release.aab "$RUNNER_TEMP/saida/maxfinance-sem-assinatura.aab"
+          cd "$RUNNER_TEMP"
+          curl -sSfL -o bundletool.jar "$BUNDLETOOL"
+          echo "$BUNDLETOOL_SHA256  bundletool.jar" | sha256sum --check
+          java -jar bundletool.jar validate --bundle=saida/maxfinance-sem-assinatura.aab > /dev/null
+          keytool -genkeypair -keystore teste.jks -alias teste -keyalg RSA -keysize 2048 -validity 30 \
+            -storepass descartavel -keypass descartavel -dname 'CN=Teste descartavel'
+          java -jar bundletool.jar build-apks --mode=universal --bundle=saida/maxfinance-sem-assinatura.aab --output=teste.apks \
+            --ks=teste.jks --ks-key-alias=teste --ks-pass=pass:descartavel --key-pass=pass:descartavel
+          unzip -p teste.apks universal.apk > saida/teste.apk
+
+      - name: Conferir o pacote (permissões, versão do Android e bibliotecas nativas)
+        run: |
+          cd "$RUNNER_TEMP/saida"
+          ferramentas="$(ls -d "$ANDROID_HOME"/build-tools/*/ | grep -E '/[0-9.]+/$' | sort -V | tail -1)"
+          "${ferramentas}aapt2" dump badging teste.apk > ficha.txt
+          grep -E "^package|sdkVersion|targetSdkVersion|uses-permission" ficha.txt
+          if grep -qE 'android\.permission\.(INTERNET|ACCESS_NETWORK_STATE|SCHEDULE_EXACT_ALARM)|AD_ID' ficha.txt; then
+            echo "::error::O pacote pede uma permissão que o app promete não ter."; exit 1
+          fi
+          if grep -q 'application-debuggable' ficha.txt; then echo "::error::O pacote saiu em modo de depuração."; exit 1; fi
+          grep -q "targetSdkVersion:'36'" ficha.txt || { echo "::error::A Play Store exige o Android 16 (API 36)."; exit 1; }
+          # Desde 2025 a loja recusa bibliotecas nativas que não abrem em memória de 16 KB. O app hoje não tem nenhuma.
+          unzip -l teste.apk | grep -E '\.so$' | tee nativas.txt || echo "Nenhuma biblioteca nativa."
+          "${ferramentas}zipalign" -c -P 16 4 teste.apk
+          sha256sum maxfinance-sem-assinatura.aab | tee maxfinance-sem-assinatura.aab.sha256
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: pacote
+          path: ${{ runner.temp }}/saida
+          if-no-files-found: error
+          retention-days: 30
+
+  testar:
+    name: Testar no Android ${{ matrix.nome }}
+    needs: montar
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      # O avdmanager e o emulador procuram em pastas diferentes se isto não estiver definido.
+      ANDROID_AVD_HOME: /home/runner/.android/avd
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { nome: '16', api: 36 }
+          - { nome: '13', api: 33 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: 21
+      - uses: actions/download-artifact@3e5f45b2cfb9172054b4087a40e8e0b5a5461e7c # v8.0.1
+        with:
+          name: pacote
+          path: pacote
+      - name: Liberar a aceleração do emulador
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Baixar o Android virtual e o Maestro
+        env:
+          IMAGEM: system-images;android-${{ matrix.api }};google_apis;x86_64
+        run: |
+          (
+            curl -sSfL -o "$RUNNER_TEMP/maestro.zip" "$MAESTRO"
+            echo "$MAESTRO_SHA256  $RUNNER_TEMP/maestro.zip" | sha256sum --check
+            unzip -q "$RUNNER_TEMP/maestro.zip" -d "$RUNNER_TEMP"
+          ) & maestro=$!
+          sdk="$ANDROID_HOME/cmdline-tools/latest/bin"
+          (yes || true) | "$sdk/sdkmanager" --install emulator platform-tools "$IMAGEM" > "$RUNNER_TEMP/sdk.txt" || { tail -20 "$RUNNER_TEMP/sdk.txt"; exit 1; }
+          mkdir -p "$ANDROID_AVD_HOME"
+          echo no | "$sdk/avdmanager" create avd --force -n teste -k "$IMAGEM" -d pixel_6
+          wait "$maestro"
+      - name: Testar
+        env:
+          API: ${{ matrix.api }}
+          MAESTRO_CLI_NO_ANALYTICS: '1'
+          MAESTRO_CLI_ANALYSIS_NOTIFICATION_DISABLED: 'true'
+        run: PATH="$RUNNER_TEMP/maestro/bin:$ANDROID_HOME/platform-tools:$ANDROID_HOME/emulator:$PATH" bash financeapp/tests/android/testar.sh "$PWD/pacote/teste.apk" "$PWD/resultado"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: teste-android-${{ matrix.api }}
+          path: resultado
+          retention-days: 30
