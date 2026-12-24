@@ -10,7 +10,7 @@ import { startAutoLock } from '@/lib/vault/client'
 import '../styles/globals.css'
 
 /** Páginas que não mostram dados da pessoa: abrem sem passar pelo cofre. */
-const PUBLIC_PAGES = new Set(['/termos', '/privacidade', '/404'])
+const PUBLIC_PAGES = new Set(['/termos', '/privacidade', '/privacidade-app', '/404'])
 
 export default function App({ Component, pageProps, router }: AppProps) {
   useEffect(() => {
